@@ -1,0 +1,11 @@
+{
+  "name": "dmmf-csharp",
+  "owner": { "name": "suzu2469" },
+  "plugins": [
+    {
+      "name": "dmmf-csharp",
+      "source": "./",
+      "description": "『Domain Modeling Made Functional』の流儀を C# 15（union 型）で守らせるためのルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+---
+name: dmmf-csharp
+description: >
+  This skill should be used whenever C# domain logic is designed, written, changed or reviewed:
+  domain types, value objects, entities, workflows, use cases, validation, or business rules in a
+  .NET project. Trigger phrases include "ドメインモデル", "値オブジェクト", "ワークフローを実装",
+  "業務ロジック", "バリデーション", "DDD", "Domain Modeling Made Functional", "DMMF",
+  "implement the workflow", "add a domain type". It enforces the Domain Modeling Made Functional
+  style in C# 15 with union types, Result, a pure core and DTO boundaries.
+metadata:
+  version: "0.1.0"
+---
+
+# C# 関数型ドメインモデリング（DMMF 流）
+
+Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
+
+同梱資料（このスキルのディレクトリからの相対パス）:
+- `examples/order-taking/` — 本の注文ワークフローを C# 15 で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/OrderTaking.Domain/PlaceOrder/PublicTypes.cs` と `Workflow.cs`、`Common/SimpleTypes.cs` を読む
+- `references/union-types.md` — C# 15 の union 型の注意点
+- `references/checklist.md` — レビューチェックリスト
+- `references/project-setup.md` — ビルド設定・禁止 API・アーキテクチャテストの入れ方
+
+## 作業手順（必須）
+
+1. **型だけを先に書く。** ワークフローの入力・状態・出力イベント・エラー・依存（I/O）を型として定義する。ステップは delegate（関数の型）として宣言し、本体はまだ書かない。新しいワークフローなら `/dmmf-design` の手順に従う。
+2. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。
+3. 承認後に実装する。
+4. `references/checklist.md` で自己点検し、違反を直してから報告する。大きな変更では `dmmf-reviewer` エージェントにレビューさせる。
+
+## ルール
+
+### 1. プリミティブを裸で使わない（制約付きの単純型）
+- ドメインで `string` / `int` / `decimal` / `Guid` を裸で使わない。`EmailAddress`、`OrderId`、`UnitQuantity` などの型で包む。
+- 生成はスマートコンストラクタ `Create` だけに限定し、`Result<T, ValidationError>` を返す。コンストラクタは `private`。
+- 制約付きの単純型は `sealed record`（クラス）にし、プロパティは `{ get; }` のみにする。
+  - **位置指定レコードにしない**：public コンストラクタと `init` が公開され、`with` 式で検証をすり抜けられる。
+  - **`record struct` にしない**：`default` で検証をすり抜けられる。
+- 例外：外部から来たままの値を表す `Unvalidated*` 型と DTO だけはプリミティブ（`string?` など）を使ってよい。
+- 検証済みの部品だけでできている複合型（`CustomerInfo`、`Address` など）は位置指定レコードでよい。
+
+### 2. 選択肢は union 型で表す
+- 「AまたはB」は `public union X(A, B);` で宣言する。bool フラグ、null 許容フィールドの組み合わせ、種別コード文字列で表さない。
+- union を扱う `switch` には `_` / `default` / `var` の腕を書かない。ケースを追加したときにコンパイラが漏れを指摘できなくなる。
+- union は struct で、default 値は中身が null になる。中身の null は `null =>` の腕で受ける（通常は `throw new UnreachableException()`）。
+- 自分で設計する継承階層は `closed` にして網羅性を効かせる。
+- 詳細は `references/union-types.md`。
+
+### 3. 不正な状態を表現不可能にする
+- 業務ルール（「メールか住所の少なくとも一方は必須」など）は、検証コードより先に型で表現できないか検討する。
+- 空であってはならない集合は `NonEmptyList<T>` のような型にする。
+
+### 4. ライフサイクルの状態ごとに別の型にする
+- `Order` に `Status` プロパティを持たせるのではなく、`UnvalidatedOrder` → `ValidatedOrder` → `PricedOrder` のように状態ごとに型を分ける。
+- 状態遷移は「前の状態の型 → 次の状態の型」の関数にする。途中の状態の型は `internal` にしてよい。
+
+### 5. ワークフローは関数のパイプライン
+- ワークフローは「コマンド → `Task<Result<IReadOnlyList<イベント>, エラー>>`」の delegate として定義する。
+- 各ステップ（Validate, Price, Acknowledge…）は小さな関数にして合成する。
+- Result の合成は LINQ のクエリ構文（`from ... in ... select`）で書く。クエリ式の中では `await` できないので、非同期の処理は先に実行して結果を変数に入れておく。
+- 出力イベントやエラーも union 型にする（`public union PlaceOrderError(ValidationError, PricingError);`）。
+
+### 6. エラーは Result で返す
+- ドメインのエラー（検証失敗、業務ルール違反）は例外にせず `Result` を返す。
+- 例外は、インフラ障害と回復不能なプログラミングエラー（`UnreachableException` など）だけに使う。
+- Result 型がなければ、お手本の `Common/Result.cs` と同じ形で共有カーネルに定義する。
+
+### 7. 副作用は端に寄せる（純粋なコア）
+- ドメイン層は純粋関数だけにする。DB、HTTP、ファイル、現在時刻（`DateTime.Now`）、乱数、`Guid.NewGuid`、ロガーをドメインから直接使わない。
+- 依存は delegate 型で定義して引数で渡す（`CheckProductCodeExists`、`GetProductPrice` など）。DI コンテナは合成ルートだけで使う。
+- I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
+
+### 8. 境界では DTO を使う
+- API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。
+- DTO → ドメイン型は検証付きの変換、ドメイン型 → DTO は常に成功する変換にする。変換コードは境界の層に置く。
+
+### 9. ユビキタス言語
+- 型名・関数名・イベント名はドメインエキスパートの用語に合わせる。`Manager`、`Helper`、`Data`、`Info`、`Processor` など技術的な名前をドメインに持ち込まない。
+- 新しい用語が出たら `docs/glossary.md` への追記を提案する。
+
+### 10. 不変性
+- ドメイン型はすべて不変にする。setter、`List<T>` の公開、ミュータブルなフィールドを使わない。コレクションは `IReadOnlyList<T>` や `ImmutableArray<T>` で公開する。
+
+## プロジェクト設定
+
+ビルド設定・禁止 API・アーキテクチャテストが未導入なら、`references/project-setup.md` の内容の追加を提案する。
+
+## 編集時の簡易チェック
+
+このプラグインは `.cs` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への switch の `_` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。

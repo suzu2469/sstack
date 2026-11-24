@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\OrderTaking.Domain\OrderTaking.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

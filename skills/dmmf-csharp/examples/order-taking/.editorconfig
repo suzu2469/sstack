@@ -1,0 +1,9 @@
+root = true
+
+[*.cs]
+# switch 式がすべてのケースを網羅していない
+dotnet_diagnostic.CS8509.severity = error
+# switch 式が null を網羅していない
+dotnet_diagnostic.CS8655.severity = error
+# BannedSymbols.txt に載っている API の使用
+dotnet_diagnostic.RS0030.severity = error
