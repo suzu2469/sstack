@@ -25,6 +25,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、C# 15（.NET 1
 - ドメイン層の判定は、ファイルパスに `Domain` / `domain` を含むかどうかで行います。変えたい場合は環境変数 `DMMF_DOMAIN_PATH_PATTERN` に正規表現を設定します
 - テストプロジェクト（パスに `Tests` / `test` を含むもの）は対象外です
 - 特定の行を対象外にするには、行末に `// dmmf-ignore: 理由` と書きます
+- `Common` のファイルが 300 行を超えると分割を提案します。目安は `DMMF_COMMON_MAX_LINES` で変えられます
 - 一時的に止めるには `DMMF_HOOK_DISABLED=1` を設定します
 - bash が必要です（Windows では Git Bash や WSL）
 

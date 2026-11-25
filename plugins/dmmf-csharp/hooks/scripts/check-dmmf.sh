@@ -5,6 +5,7 @@
 #
 # 設定（環境変数）:
 #   DMMF_DOMAIN_PATH_PATTERN  ドメイン層とみなすパスの正規表現（既定: [Dd]omain）
+#   DMMF_COMMON_MAX_LINES     Common のファイルの行数の目安（既定: 300）
 #   DMMF_HOOK_DISABLED=1      チェックを無効にする
 # 特定の行を対象外にするには、その行に「// dmmf-ignore: 理由」と書く。
 
@@ -76,6 +77,22 @@ if [ "$is_domain" = "1" ]; then
     'public[[:space:]]+List<'
   add 1 "record struct は default で検証をすり抜けられます。制約付きの型なら sealed record（クラス）にしてください" \
     'record[[:space:]]+struct'
+fi
+
+# ルール13: Common の肥大化（ドメイン層だけ）
+if [ "$is_domain" = "1" ]; then
+  base="$(basename "$file_path")"
+  if printf '%s' "$base" | grep -Eiq '^(utils?|helpers?|misc|extensions?|common)\.'; then
+    findings="${findings}- ルール13: ファイル名「${base}」は何でも入る名前です。ドメインの概念の名前（Addressing、Pricing など）で分けてください
+"
+  fi
+  if printf '%s' "$file_path" | grep -Eq '[/\\][Cc]ommon[/\\]'; then
+    line_count="$(wc -l < "$file_path" | tr -d ' ')"
+    if [ "${line_count:-0}" -gt "${DMMF_COMMON_MAX_LINES:-300}" ]; then
+      findings="${findings}- ルール13: Common のファイルが ${line_count} 行あります。概念ごとにファイルを分けることを検討してください（1つのワークフローでしか使っていないものは戻す）
+"
+    fi
+  fi
 fi
 
 [ -z "$findings" ] && exit 0
