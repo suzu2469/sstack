@@ -16,9 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\OrderTaking.Domain\OrderTaking.Domain.csproj" />
-    <ProjectReference Include="..\..\src\OrderTaking.Api\OrderTaking.Api.csproj" />
-    <ProjectReference Include="..\..\src\OrderTaking.Catalog\OrderTaking.Catalog.csproj" />
+    <ProjectReference Include="..\..\src\Ordering.Contracts\Ordering.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Ordering.Domain\Ordering.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Ordering.Infrastructure\Ordering.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Catalog.Contracts\Catalog.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Catalog.Infrastructure\Catalog.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

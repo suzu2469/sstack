@@ -17,8 +17,9 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、C# 15（.NET 1
 1. 新しいワークフローは `/dmmf-design <説明>` で型から設計し、内容を確認してから実装を頼む
 2. 実装後やコミット前に `/dmmf-review` でレビューする
 3. 合成ルートは .NET の DI で組み立てる（`skills/dmmf-csharp/references/composition-root.md`）。インフラの実装を DI で解決し、ワークフローの delegate に組み立てて登録する
-4. 読み取りや単純な CRUD はワークフローにしない。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-csharp/references/workflow-or-not.md`、`cross-context.md`）
-5. ルールをビルドでも強制したい場合は、`skills/dmmf-csharp/references/project-setup.md` の設定（警告をエラーに、禁止 API、アーキテクチャテスト）をプロジェクトに入れる
+4. コンテキストごとに Contracts / Domain / Infrastructure の3つのプロジェクトをそろえる（`skills/dmmf-csharp/references/project-structure.md`）
+5. 読み取りや単純な CRUD はワークフローにしない。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-csharp/references/workflow-or-not.md`、`cross-context.md`）
+6. ルールをビルドでも強制したい場合は、`skills/dmmf-csharp/references/project-setup.md` の設定（警告をエラーに、禁止 API、アーキテクチャテスト）をプロジェクトに入れる
 
 ## フックの設定
 

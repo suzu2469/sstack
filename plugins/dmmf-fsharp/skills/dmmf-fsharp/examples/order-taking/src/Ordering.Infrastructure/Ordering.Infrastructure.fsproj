@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    注文コンテキストの Infrastructure 層。
+    外部サービス、他のコンテキストへの腐敗防止層、DTO の変換、組み立て（合成ルート）、エンドポイントを置く。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+  -->
+
+  <ItemGroup>
+    <Compile Include="OrderFormDto.fs" />
+    <Compile Include="EventMapping.fs" />
+    <Compile Include="CatalogAdapter.fs" />
+    <Compile Include="ExternalServices.fs" />
+    <Compile Include="OrderingModule.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ordering.Domain\Ordering.Domain.fsproj" />
+    <ProjectReference Include="..\Ordering.Contracts\Ordering.Contracts.fsproj" />
+    <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.fsproj" />
+  </ItemGroup>
+
+</Project>

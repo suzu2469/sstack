@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    カタログ コンテキストの Infrastructure 層。
+    保存、読み取り（クエリ）、単純な CRUD、組み立て、エンドポイントを置く。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+  -->
+
+  <ItemGroup>
+    <Compile Include="ProductStore.fs" />
+    <Compile Include="ProductQueries.fs" />
+    <Compile Include="ProductCommands.fs" />
+    <Compile Include="CatalogModule.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.fsproj" />
+    <ProjectReference Include="..\Catalog.Domain\Catalog.Domain.fsproj" />
+  </ItemGroup>
+
+</Project>

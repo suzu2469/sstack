@@ -18,7 +18,7 @@ metadata:
 
 ## 手順
 
-1. **ルールとお手本を読む。** `dmmf-fsharp` スキルを読み込み、そのお手本（`examples/order-taking/src/OrderTaking.Domain/PlaceOrder/PublicTypes.fs` と `InternalTypes.fs`、`Common/SimpleTypes.fs`）を読む。既存のコードベースにドメイン層があれば、その命名・名前空間・共有の型（`ValidationError` など）・`.fsproj` のコンパイル順も確認する。
+1. **ルールとお手本を読む。** `dmmf-fsharp` スキルを読み込み、そのお手本（`examples/order-taking/src/Ordering.Domain/PlaceOrder/PublicTypes.fs` と `InternalTypes.fs`、`Common/SimpleTypes.fs`）を読む。`dmmf-fsharp` スキルの `references/project-structure.md` でプロジェクト構成も確認する。既存のコードベースにドメイン層があれば、その命名・名前空間・共有の型（`ValidationError` など）・`.fsproj` のコンパイル順も確認する。
 
 2. **ワークフローにすべきかを判断する。** 説明から、読み取り（クエリ）や単純な CRUD で済むと分かれば、ワークフローにせず `dmmf-fsharp` スキルの `references/workflow-or-not.md` の形で作ることを提案して止まる。業務ルールや状態の遷移、イベントがあるならワークフローとして続ける。別のコンテキストの情報が必要なら、`dmmf-fsharp` スキルの `references/cross-context.md` に従って、必要なものを依存として宣言する。
 
@@ -32,7 +32,7 @@ metadata:
    - 「AまたはB」になる選択肢と、「少なくとも一方は必須」のような業務ルール
    ユーザーが不在なら、最も自然な解釈で進め、仮定を設計メモに書く。
 
-4. **型を書く。** お手本と同じ構成で、ワークフロー用のフォルダーに次を作る。
+4. **型を書く。** お手本と同じ構成で、そのコンテキストの Domain プロジェクト（`X.Domain/<ワークフロー名>/`）に次を作る。コンテキストがまだなければ、`X.Contracts`、`X.Domain`、`X.Infrastructure` の3つを作る。
    - `PublicTypes.fs`：未検証の入力（`Unvalidated*`、ここだけプリミティブ可）、出力イベントの判別共用体、エラーの判別共用体、ワークフロー本体の関数の型、依存の関数の型
    - `InternalTypes.fs`：途中の状態の型（`internal`）と、各ステップの関数の型（例：`type internal PriceOrder = GetProductPrice -> ValidatedOrder -> Result<PricedOrder, PricingError>`）
    - 新しい制約付きの単純型が必要なら共有の `SimpleTypes.fs` に追加する（private な単一ケース共用体 + 同名モジュールの `create` / `value`）。`create` の本体は `failwith "未実装"` でよい（実装フェーズで置き換える）
@@ -49,4 +49,4 @@ metadata:
    - 新しく出てきた用語（`docs/glossary.md` への追記案）
    - 仮定したこと・確認したいこと
 
-承認後に実装を頼まれたら、`dmmf-fsharp` スキルのルールに従って `Implementation.fs` を実装し、`failwith "未実装"` をすべて置き換える。
+承認後に実装を頼まれたら、`dmmf-fsharp` スキルのルールに従って `Implementation.fs` を実装し、`failwith "未実装"` をすべて置き換える。あわせて、コンテキストの Infrastructure 層にインフラの実装（仮実装でもよい）を用意し、`<Context>Module.compose` で部分適用してワークフローを組み立て、`mapEndpoints` にエンドポイントを足す。

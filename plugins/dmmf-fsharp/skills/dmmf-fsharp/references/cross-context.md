@@ -1,12 +1,12 @@
 # ワークフローやドメイン（コンテキスト）をまたぐ依存
 
-実物は `examples/order-taking/src/OrderTaking.Api/CatalogAdapter.fs`（注文 → カタログ）。
+実物は `examples/order-taking/src/Ordering.Infrastructure/CatalogAdapter.fs`（注文 → カタログ）。
 
 ## 原則
 
 - **ワークフローから別のワークフローを呼ばない。** ワークフローは「コマンドを受けてイベントを返す入口」。入口から別の入口を呼ぶと、エラー型・イベント・トランザクションの境界が絡み合う。
 - **別のコンテキストの内部（型、リポジトリ、テーブル）を直接使わない。**
-- **使う側が「自分に必要なもの」を自分の言葉で関数の型として宣言し、合成ルートの腐敗防止層で相手の公開 API につなぐ。**
+- **使う側が「自分に必要なもの」を自分の言葉で関数の型として宣言し、自分の Infrastructure 層の腐敗防止層で、相手の Contracts につなぐ。**
 
 ## 同じコンテキストの中で共有したいとき
 
@@ -18,7 +18,7 @@
 
 ```fsharp
 // Common/AddressValidation.fs — 2つのワークフローで使う検証を純粋関数として切り出す
-module OrderTaking.Common.AddressValidation
+module Ordering.Domain.Common.AddressValidation
 
 let toAddress (CheckedAddress address) : Result<Address, ValidationError> = ...
 ```
@@ -38,44 +38,55 @@ type GetProductPrice = ProductCode -> Price
 - 型は注文の言葉（`ProductCode`、`Price`）で書く。カタログの型（`ProductSummary`）は出てこない。
 - 必要なものだけを宣言する。「カタログのリポジトリ全体」を受け取らない。
 
-### 2. 提供する側（カタログ）は、公開 API を用意する
+### 2. 提供する側（カタログ）は、Contracts に公開契約を用意する
 
 ```fsharp
-// カタログ コンテキストの公開契約
+// Catalog.Contracts — 他のコンテキストはこのプロジェクトだけを参照する
 type ProductSummary = { ProductCode: string; Name: string; UnitPrice: decimal }
 
+/// 公開する問い合わせ（関数のレコード）
+type CatalogQueries =
+    { FindByCode: string -> ProductSummary option
+      ListAll: unit -> ProductSummary list }
+
+// Catalog.Infrastructure — 実装はカタログ側
 module ProductQueries =
-    let findByCode (store: ProductStore) (productCode: string) : ProductSummary option = ...
+    let create (store: ProductStore) : CatalogQueries = { FindByCode = findByCode store; ListAll = fun () -> list store }
 ```
 
-### 3. 合成ルートの腐敗防止層でつなぐ
+### 3. 使う側の Infrastructure 層の腐敗防止層でつなぐ
 
 ```fsharp
-// API 層: カタログの公開 API を、注文の関数の型に合わせて変換する
+// Ordering.Infrastructure — Catalog.Contracts だけを参照し、注文の関数の型に合わせて変換する
 module CatalogAdapter =
-    let checkProductCodeExists (store: ProductStore) : CheckProductCodeExists =
-        fun productCode -> ProductQueries.findByCode store (ProductCode.value productCode) |> Option.isSome
+    let checkProductCodeExists (catalog: CatalogQueries) : CheckProductCodeExists =
+        fun productCode -> catalog.FindByCode(ProductCode.value productCode) |> Option.isSome
 
-    let getProductPrice (store: ProductStore) : GetProductPrice =
+    let getProductPrice (catalog: CatalogQueries) : GetProductPrice =
         fun productCode -> ...
 
-// 合成ルート（部分適用）
-let placeOrder: PlaceOrderWorkflow =
-    Implementation.placeOrder
-        (CatalogAdapter.checkProductCodeExists catalogStore)
-        FakeAddressService.check
-        (CatalogAdapter.getProductPrice catalogStore)
-        ...
+// 合成ルート（Ordering.Infrastructure の OrderingModule.compose、部分適用）
+let compose (catalog: CatalogQueries) : OrderingServices =
+    { PlaceOrder =
+        Implementation.placeOrder
+            (CatalogAdapter.checkProductCodeExists catalog)
+            FakeAddressService.check
+            (CatalogAdapter.getProductPrice catalog)
+            ... }
+
+// Host — 他のコンテキストには Contracts の形だけを渡す
+let catalog = CatalogModule.compose ()
+let ordering = OrderingModule.compose catalog.Queries
 ```
 
-- 注文のドメインはカタログを知らず、カタログも注文を知らない。プロジェクト参照もしない。
+- 注文のドメインはカタログを知らず、カタログも注文を知らない。注文の Infrastructure が参照するのはカタログの Contracts だけ。
 - カタログ側の契約が変わっても、直すのは腐敗防止層だけで済む。
-- 相手の公開 API（クエリ、HTTP API、公開 DTO）につなぐ。相手のテーブルを直接読むのは最後の手段。
+- 相手の Contracts（公開する関数のレコード、公開 DTO）につなぐ。コンテキストが別のサービスに分かれているなら、Contracts の実装を HTTP クライアントにすればよく、使う側は変わらない。相手のテーブルを直接読むのは最後の手段。
 
 ## 処理の結果を別のコンテキストに知らせたいとき
 
-呼び出しではなくイベントで知らせる。ワークフローが返したイベント（`OrderPlaced`、`BillableOrderPlaced` など）を、API 層やメッセージングで相手のコンテキストに届け、相手が自分のワークフローを起動する。
-相手に送るイベントは DTO に変換し、ドメイン型（判別共用体など）をそのまま渡さない。
+呼び出しではなくイベントで知らせる。ワークフローが返したイベント（`OrderPlaced`、`BillableOrderPlaced` など）を、Infrastructure 層で Contracts のイベント DTO（`Ordering.Contracts`）に変換してメッセージングなどで届け、相手が自分のワークフローを起動する。
+相手は送る側の Contracts だけを参照する。ドメイン型（判別共用体など）をそのまま渡さない。
 
 ## 型の重複と DRY
 
@@ -108,9 +119,11 @@ Common/
 
 ## アーキテクチャテスト
 
-コンテキスト同士が互いに依存していないことをテストで確かめる。
+コンテキスト同士が Contracts 以外で依存していないことをテストで確かめる（詳細は `references/project-structure.md`）。
 
 ```fsharp
-Types.InAssembly(orderingDomainAssembly).ShouldNot().HaveDependencyOn("OrderTaking.Catalog").GetResult()
-Types.InAssembly(catalogAssembly).ShouldNot().HaveDependencyOnAny("OrderTaking.PlaceOrder", "OrderTaking.Common").GetResult()
+// 注文の Domain はカタログに依存しない
+assertNoDependency orderingDomain [ "Ordering.Contracts"; "Ordering.Infrastructure"; "Catalog" ]
+// 注文の Infrastructure はカタログの Contracts にだけ依存する
+assertNoDependency orderingInfrastructure [ "Catalog.Domain"; "Catalog.Infrastructure" ]
 ```

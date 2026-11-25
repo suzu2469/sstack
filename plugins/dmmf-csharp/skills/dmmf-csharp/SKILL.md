@@ -16,9 +16,10 @@ metadata:
 Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
 
 同梱資料（このスキルのディレクトリからの相対パス）:
-- `examples/order-taking/` — 本の注文ワークフローを C# 15 で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/OrderTaking.Domain/PlaceOrder/PublicTypes.cs` と `Workflow.cs`、`Common/SimpleTypes.cs` を読む
+- `examples/order-taking/` — 本の注文ワークフローを C# 15 で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/Ordering.Domain/PlaceOrder/PublicTypes.cs` と `Workflow.cs`、`Common/SimpleTypes.cs` を読む
 - `references/union-types.md` — C# 15 の union 型の注意点
 - `references/checklist.md` — レビューチェックリスト
+- `references/project-structure.md` — プロジェクト構成（コンテキストごとの Contracts / Domain / Infrastructure）と依存の向き
 - `references/project-setup.md` — ビルド設定・禁止 API・アーキテクチャテストの入れ方
 - `references/composition-root.md` — .NET の DI で合成ルートを組み立てる方法
 - `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
@@ -74,13 +75,13 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 - 依存は名前付きの delegate 型で定義して引数で渡す（`CheckProductCodeExists`、`GetProductPrice` など）。`Func<...>` は使わない（DI に登録したときに型がぶつかるため）。
 - I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。途中で問い合わせが要らないなら、関数を注入するより先にデータを読み込んで値で渡す。
 - **合成ルートは .NET の DI で組み立てる。** インフラの実装（`DbContext` や `HttpClient` を使うクラス）は DI に登録し、ファクトリでそれらを解決してワークフローの delegate に組み立て、delegate 型として登録する。エンドポイントやハンドラーは delegate を `[FromServices]` で受け取る。
-- ドメイン層に `IServiceProvider`、`IServiceCollection`、コンストラクタ注入のサービスクラスを持ち込まない。DI の登録コードは境界の層（API プロジェクトなど）に置く。
+- ドメイン層に `IServiceProvider`、`IServiceCollection`、コンストラクタ注入のサービスクラスを持ち込まない。DI の登録コードは各コンテキストの Infrastructure 層（`<Context>Module.cs` と `<Workflow>CompositionRoot.cs`）に置く。
 - テストではコンテナを使わず、`Workflow.Create` にラムダを渡して組み立てる。
 - 詳細とライフタイムの決め方は `references/composition-root.md`。
 
 ### 8. 境界では DTO を使う
 - API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。
-- DTO → ドメイン型は検証付きの変換、ドメイン型 → DTO は常に成功する変換にする。変換コードは境界の層に置く。
+- DTO → ドメイン型は検証付きの変換、ドメイン型 → DTO は常に成功する変換にする。変換コードは Infrastructure 層に置く。
 
 ### 9. ユビキタス言語
 - 型名・関数名・イベント名はドメインエキスパートの用語に合わせる。`Manager`、`Helper`、`Data`、`Info`、`Processor` など技術的な名前をドメインに持ち込まない。
@@ -99,8 +100,8 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 
 ### 12. ワークフローやコンテキストをまたぐ依存
 - ワークフローから別のワークフローを呼ばない。共通の処理は `Common` の純粋関数に、共通の型は `Common` に切り出す。
-- 別のコンテキストの内部（型、リポジトリ、テーブル）を直接使わない。プロジェクト参照もしない。
-- 別のコンテキストのものが必要なら、使う側が必要なものだけを自分の言葉でdelegate 型として宣言し、合成ルートの腐敗防止層（アダプター）で相手の公開 API につなぐ。
+- 別のコンテキストの内部（Domain、Infrastructure、テーブル）を直接使わない。参照してよいのは相手の Contracts だけ。
+- 別のコンテキストのものが必要なら、使う側が必要なものだけを自分の言葉でdelegate 型として宣言し、自分の Infrastructure 層の腐敗防止層（アダプター）で相手の Contracts につなぐ。
 - 処理の結果を別のコンテキストに知らせるときは、呼び出しではなくイベントを使う。
 - コンテキストごとに似た型ができるのは意図的な重複。共有するのは本当に意味が同じ小さな型だけにする（共有カーネル）。
 - 詳細は `references/cross-context.md`。
@@ -113,6 +114,14 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 - `Common` のファイルが大きくなった（目安 300 行）ら、概念ごとの分割を提案する。特定の概念ばかり増え続けるなら、その概念を別のコンテキストに切り出すことを提案する。
 - コンテキストをまたぐ共有カーネルは、意味が完全に同じ小さな型だけにする。
 - 詳細は `references/cross-context.md` の「Common を肥大化させない」。
+
+### 14. プロジェクト構成と依存の向き
+- 境界づけられたコンテキストごとに `X.Contracts`、`X.Domain`、`X.Infrastructure` の3つのプロジェクトを作り、Host は各コンテキストの入口を呼ぶだけにする。
+- どのコンテキストも層の役割は同じにする。業務ルールは Domain、読み取り・CRUD・I/O・腐敗防止層・DTO の変換・DI の登録・エンドポイントは Infrastructure、他のコンテキストへの公開は Contracts。ワークフローを使わないコンテキストは Domain が空なだけで、構成は変えない。
+- 依存の向き：Domain と Contracts はどこにも依存しない。Infrastructure は自分の Domain と Contracts、他のコンテキストの Contracts だけに依存する。Host は各コンテキストの Infrastructure だけに依存する。
+- 依存の向きはアーキテクチャテストで検査する。新しいコンテキストを足したら、テストにも足す。
+- 小規模なら1プロジェクトの中のフォルダーと名前空間（`X.Domain` など）で分けてもよいが、名前と依存の向きは同じにそろえる。
+- 詳細は `references/project-structure.md`。
 
 ## プロジェクト設定
 

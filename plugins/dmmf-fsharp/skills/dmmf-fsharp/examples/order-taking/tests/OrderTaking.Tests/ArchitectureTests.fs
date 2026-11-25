@@ -1,53 +1,52 @@
 module OrderTaking.Tests.ArchitectureTests
 
 open System
+open System.Reflection
 open Xunit
 open NetArchTest.Rules
-open OrderTaking.Common
-open OrderTaking.Catalog
 
-// ルール7・12の機械的なチェック
-// - ドメインはインフラやフレームワークに依存しない
-// - コンテキスト同士（注文とカタログ）は互いに依存しない。つなぐのは API 層の腐敗防止層だけ
-let private domainAssembly = typeof<ValidationError>.Assembly
-let private catalogAssembly = typeof<ProductStore>.Assembly
+// ルール7・12・14の機械的なチェック（依存の向き）
+//
+//   X.Domain          → どこにも依存しない（フレームワークや I/O にも）
+//   X.Contracts       → どこにも依存しない
+//   X.Infrastructure  → 自分の Domain と Contracts、他のコンテキストの Contracts だけ
+//   Host              → 各コンテキストの Infrastructure だけ
 
-let private assertSuccess (result: TestResult) =
+let private orderingDomain = typeof<Ordering.Domain.Common.ValidationError>.Assembly
+let private orderingContracts = typeof<Ordering.Contracts.OrderPlacedDto>.Assembly
+let private orderingInfrastructure = typeof<Ordering.Infrastructure.OrderingModule.OrderingServices>.Assembly
+let private catalogContracts = typeof<Catalog.Contracts.ProductSummary>.Assembly
+let private catalogInfrastructure = typeof<Catalog.Infrastructure.ProductStore>.Assembly
+
+let private assertNoDependency (assembly: Assembly) (namespaces: string list) =
+    let result =
+        Types.InAssembly(assembly).ShouldNot().HaveDependencyOnAny(List.toArray namespaces).GetResult()
+
     let failing =
         if isNull result.FailingTypeNames then "" else String.Join(", ", result.FailingTypeNames)
 
-    Assert.True(result.IsSuccessful, $"違反している型: {failing}")
+    Assert.True(result.IsSuccessful, $"{assembly.GetName().Name} の違反している型: {failing}")
 
 [<Fact>]
-let ``ドメインはWebやDBやファイルIOに依存しない`` () =
-    Types
-        .InAssembly(domainAssembly)
-        .ShouldNot()
-        .HaveDependencyOnAny(
-            "Microsoft.AspNetCore",
-            "Microsoft.EntityFrameworkCore",
-            "System.Net.Http",
-            "System.Data",
-            "System.IO"
-        )
-        .GetResult()
-    |> assertSuccess
+let ``DomainはフレームワークやIOに依存しない`` () =
+    assertNoDependency
+        orderingDomain
+        [ "Microsoft.AspNetCore"
+          "Microsoft.EntityFrameworkCore"
+          "System.Net.Http"
+          "System.Data"
+          "System.IO" ]
 
 [<Fact>]
-let ``ドメインはApiプロジェクトに依存しない`` () =
-    Types.InAssembly(domainAssembly).ShouldNot().HaveDependencyOn("OrderTaking.Api").GetResult()
-    |> assertSuccess
+let ``Domainは他の層や他のコンテキストに依存しない`` () =
+    assertNoDependency orderingDomain [ "Ordering.Contracts"; "Ordering.Infrastructure"; "Catalog" ]
 
 [<Fact>]
-let ``注文のドメインはカタログに依存しない`` () =
-    Types.InAssembly(domainAssembly).ShouldNot().HaveDependencyOn("OrderTaking.Catalog").GetResult()
-    |> assertSuccess
+let ``Contractsはどこにも依存しない`` () =
+    assertNoDependency orderingContracts [ "Ordering.Domain"; "Ordering.Infrastructure"; "Catalog" ]
+    assertNoDependency catalogContracts [ "Catalog.Domain"; "Catalog.Infrastructure"; "Ordering" ]
 
 [<Fact>]
-let ``カタログは注文のドメインに依存しない`` () =
-    Types
-        .InAssembly(catalogAssembly)
-        .ShouldNot()
-        .HaveDependencyOnAny("OrderTaking.PlaceOrder", "OrderTaking.Common")
-        .GetResult()
-    |> assertSuccess
+let ``Infrastructureは他のコンテキストのContractsにだけ依存する`` () =
+    assertNoDependency orderingInfrastructure [ "Catalog.Domain"; "Catalog.Infrastructure" ]
+    assertNoDependency catalogInfrastructure [ "Ordering" ]

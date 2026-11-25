@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- ホスト。各コンテキストを組み立ててエンドポイントを登録するだけで、ロジックは持たない -->
+
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ordering.Infrastructure\Ordering.Infrastructure.fsproj" />
+    <ProjectReference Include="..\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
+  </ItemGroup>
+
+</Project>

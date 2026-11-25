@@ -17,8 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\OrderTaking.Domain\OrderTaking.Domain.fsproj" />
-    <ProjectReference Include="..\..\src\OrderTaking.Catalog\OrderTaking.Catalog.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Contracts\Ordering.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Domain\Ordering.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Infrastructure\Ordering.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Contracts\Catalog.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
   </ItemGroup>
 
 </Project>

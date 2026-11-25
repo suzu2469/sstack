@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
-using OrderTaking.Api.Catalog;
-using OrderTaking.Api.PlaceOrder;
-using OrderTaking.PlaceOrder;
+using Catalog.Infrastructure;
+using Ordering.Domain.PlaceOrder;
+using Ordering.Infrastructure;
 
 namespace OrderTaking.Tests;
 
@@ -15,7 +15,7 @@ public class CompositionRootTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddCatalog();
-        services.AddPlaceOrderWorkflow();
+        services.AddOrdering();
 
         // ValidateScopes: Singleton が Scoped を閉じ込めていないかを検査する
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions

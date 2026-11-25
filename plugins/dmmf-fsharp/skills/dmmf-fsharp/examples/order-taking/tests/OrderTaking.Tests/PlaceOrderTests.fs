@@ -1,8 +1,8 @@
 module OrderTaking.Tests.PlaceOrderTests
 
 open Xunit
-open OrderTaking.Common
-open OrderTaking.PlaceOrder
+open Ordering.Domain.Common
+open Ordering.Domain.PlaceOrder
 
 // 依存は関数なので、モックライブラリなしでラムダを渡すだけでテストできる
 let private createWorkflow productExists unitPrice : PlaceOrderWorkflow =
@@ -37,20 +37,20 @@ let private createOrder email productCode quantity =
 
 let private run workflow order = workflow order |> Async.RunSynchronously
 
-let private isOrderPlaced event =
-    match event with
+let private isOrderPlaced domainEvent =
+    match domainEvent with
     | OrderPlaced _ -> true
     | BillableOrderPlaced _
     | AcknowledgmentSent _ -> false
 
-let private isBillable event =
-    match event with
+let private isBillable domainEvent =
+    match domainEvent with
     | BillableOrderPlaced _ -> true
     | OrderPlaced _
     | AcknowledgmentSent _ -> false
 
-let private isAcknowledgment event =
-    match event with
+let private isAcknowledgment domainEvent =
+    match domainEvent with
     | AcknowledgmentSent _ -> true
     | OrderPlaced _
     | BillableOrderPlaced _ -> false

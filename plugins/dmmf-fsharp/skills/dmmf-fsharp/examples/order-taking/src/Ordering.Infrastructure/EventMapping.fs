@@ -1,0 +1,46 @@
+/// ルール8: ドメイン型 → 公開契約（Contracts）や応答 DTO への変換（常に成功する）。
+/// Contracts はドメインを参照できないので、変換はここ（Infrastructure）に置く。
+module Ordering.Infrastructure.EventMapping
+
+open Ordering.Contracts
+open Ordering.Domain.Common
+open Ordering.Domain.PlaceOrder
+
+let private toLineDto (line: PricedOrderLine) : PricedOrderLineDto =
+    { PricedOrderLineDto.OrderLineId = OrderLineId.value line.OrderLineId
+      ProductCode = ProductCode.value line.ProductCode
+      Quantity = OrderQuantity.value line.Quantity
+      LinePrice = Price.value line.LinePrice }
+
+let toContract (domainEvent: PlaceOrderEvent) : OrderingEventDto =
+    match domainEvent with
+    | OrderPlaced order ->
+        { Type = "OrderPlaced"
+          Data =
+            box
+                { OrderPlacedDto.OrderId = OrderId.value order.OrderId
+                  AmountToBill = BillingAmount.value order.AmountToBill
+                  Lines = order.Lines |> List.map toLineDto |> List.toArray } }
+    | BillableOrderPlaced billable ->
+        { Type = "BillableOrderPlaced"
+          Data =
+            box
+                { BillableOrderPlacedDto.OrderId = OrderId.value billable.OrderId
+                  AmountToBill = BillingAmount.value billable.AmountToBill } }
+    | AcknowledgmentSent sent ->
+        { Type = "OrderAcknowledgmentSent"
+          Data =
+            box
+                { OrderAcknowledgmentSentDto.OrderId = OrderId.value sent.OrderId
+                  EmailAddress = EmailAddress.value sent.EmailAddress } }
+
+let toErrorDto (error: PlaceOrderError) : PlaceOrderErrorDto =
+    match error with
+    | Validation e ->
+        { Code = "ValidationError"
+          Message = e.Message
+          FieldName = e.FieldName }
+    | Pricing(PricingError message) ->
+        { Code = "PricingError"
+          Message = message
+          FieldName = null }

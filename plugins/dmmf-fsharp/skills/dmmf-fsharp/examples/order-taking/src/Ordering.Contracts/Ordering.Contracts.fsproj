@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 注文コンテキストが外に公開する契約（イベントなど）。どのプロジェクトにも依存しない -->
+
+  <ItemGroup>
+    <Compile Include="OrderingEvents.fs" />
+  </ItemGroup>
+
+</Project>

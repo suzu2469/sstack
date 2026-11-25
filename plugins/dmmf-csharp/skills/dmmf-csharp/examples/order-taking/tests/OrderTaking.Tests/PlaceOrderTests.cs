@@ -1,5 +1,5 @@
-using OrderTaking.Common;
-using OrderTaking.PlaceOrder;
+using Ordering.Domain.Common;
+using Ordering.Domain.PlaceOrder;
 
 namespace OrderTaking.Tests;
 

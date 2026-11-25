@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- カタログ コンテキストが外に公開する契約。どのプロジェクトにも依存しない -->
+
+  <ItemGroup>
+    <Compile Include="CatalogQueries.fs" />
+  </ItemGroup>
+
+</Project>

@@ -1,8 +1,8 @@
 # OrderTaking — 『Domain Modeling Made Functional』の注文ワークフローを C# 15 で書いたお手本
 
 本の第2部・第3部にある「注文を受け付ける（PlaceOrder）」ワークフローを、C# 15 の `union` 型で書き直したものです。
-注文（ワークフローで作るコアドメイン）と、カタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、注文はカタログを腐敗防止層経由で使います。
-コーディングエージェントには「新しいワークフローはこのリポジトリに倣って書くこと」と指示して使います。
+注文（ワークフローで作るコアドメイン）とカタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、どちらも同じ3層構成にしています。
+コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
 ## 必要なもの
 
@@ -10,38 +10,74 @@
 
 ```sh
 dotnet test tests/OrderTaking.Tests
-dotnet run --project src/OrderTaking.Api
+dotnet run --project src/Host
 ```
 
-## 構成
+## プロジェクト構成（ルール14）
 
-| パス | 内容 | 対応するルール |
+```
+src/
+  Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
+  Ordering.Domain/           注文の純粋な型とワークフロー（業務ルールはここだけ）
+  Ordering.Infrastructure/   外部サービス、カタログへの腐敗防止層、DTO の変換、DI の登録、エンドポイント
+  Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、ICatalogQueries）
+  Catalog.Domain/            カタログの業務ルールはまだないので空（ワークフローに格上げするときに使う）
+  Catalog.Infrastructure/    保存、読み取り、単純な CRUD、DI の登録、エンドポイント
+  Host/                      各コンテキストの登録とエンドポイントを呼ぶだけ
+tests/
+  OrderTaking.Tests/         ワークフローのテスト、DI の登録のテスト、依存の向きのテスト
+```
+
+依存の向き:
+
+| プロジェクト | 参照してよいもの |
+|---|---|
+| `X.Domain` | なし（フレームワークや I/O にも依存しない） |
+| `X.Contracts` | なし |
+| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts` |
+| `Host` | 各コンテキストの `Infrastructure` |
+
+どのコンテキストも層の役割は同じで、違いは Domain 層が厚いか空かだけです。
+
+| 置くもの | 層 |
+|---|---|
+| 業務ルール（制約付きの型、状態ごとの型、ワークフロー） | Domain |
+| 読み取り（クエリ）、単純な CRUD | Infrastructure |
+| DB、外部 API、メール送信などの I/O | Infrastructure |
+| 他のコンテキストへの腐敗防止層 | 使う側の Infrastructure |
+| DTO とドメイン型の変換 | Infrastructure |
+| DI の登録（`AddOrdering()`）、エンドポイント（`MapOrderingEndpoints()`） | Infrastructure |
+| 他のコンテキストに公開する型やインターフェース | Contracts |
+
+## 主なファイル
+
+| パス | 内容 | ルール |
 |---|---|---|
-| `src/OrderTaking.Domain/Common/Result.cs` | `union Result<T, E>`、Map/Bind、LINQ クエリ構文用の Select/SelectMany、Traverse | 6 |
-| `src/OrderTaking.Domain/Common/SimpleTypes.cs` | 制約付きの単純型（`String50`、`EmailAddress`、`ProductCode` など） | 1, 2, 3 |
-| `src/OrderTaking.Domain/Common/CompoundTypes.cs` | 複合型（`CustomerInfo`、`Address`） | 1 |
-| `src/OrderTaking.Domain/PlaceOrder/PublicTypes.cs` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
-| `src/OrderTaking.Domain/PlaceOrder/InternalTypes.cs` | 途中の状態（`ValidatedOrder`） | 4 |
-| `src/OrderTaking.Domain/PlaceOrder/Workflow.cs` | Validate → Price → Acknowledge → CreateEvents のパイプライン | 5, 7 |
-| `src/OrderTaking.Domain/BannedSymbols.txt` | ドメインで使用禁止の API（現在時刻、乱数、I/O など） | 7 |
-| `src/OrderTaking.Api/PlaceOrder/Dtos.cs` | DTO とドメイン型の変換 | 8 |
-| `src/OrderTaking.Catalog/` | カタログ コンテキスト。業務ルールがほぼないので、ワークフローにせず読み取り（`ProductQueries`）と単純な CRUD（`ProductCommands`）だけで作る | 11 |
-| `src/OrderTaking.Api/PlaceOrder/CatalogAdapter.cs` | 腐敗防止層。カタログの公開 API を注文の delegate 型（`CheckProductCodeExists`、`GetProductPrice`）に変換する | 12 |
-| `src/OrderTaking.Api/Catalog/CatalogEndpoints.cs` | カタログの登録とエンドポイント（ワークフローなしで直接呼ぶ） | 11 |
-| `src/OrderTaking.Api/PlaceOrder/Infrastructure.cs` | インフラの実装（DI に登録するクラス。仮実装） | 7 |
-| `src/OrderTaking.Api/PlaceOrder/PlaceOrderCompositionRoot.cs` | 合成ルート：DI でインフラを解決し、ワークフローの delegate を組み立てて登録 | 7 |
-| `src/OrderTaking.Api/Program.cs` | 登録の呼び出しとエンドポイント | 7 |
-| `tests/OrderTaking.Tests/PlaceOrderTests.cs` | ワークフローのテスト（モックライブラリなし） | — |
-| `tests/OrderTaking.Tests/ArchitectureTests.cs` | ドメインが Web/DB/IO/DI に依存していないか、注文とカタログが互いに依存していないかの検査 | 7, 12 |
-| `tests/OrderTaking.Tests/CompositionRootTests.cs` | DI の登録が解決できるか、ライフタイムの不整合がないかの検査 | 7 |
+| `src/Ordering.Domain/Common/Result.cs` | `union Result<T, E>`、Map/Bind、LINQ クエリ構文用の Select/SelectMany、Traverse | 6 |
+| `src/Ordering.Domain/Common/SimpleTypes.cs` | 制約付きの単純型（`String50`、`EmailAddress`、`ProductCode` など） | 1, 2, 3 |
+| `src/Ordering.Domain/PlaceOrder/PublicTypes.cs` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
+| `src/Ordering.Domain/PlaceOrder/InternalTypes.cs` | 途中の状態（`ValidatedOrder`） | 4 |
+| `src/Ordering.Domain/PlaceOrder/Workflow.cs` | Validate → Price → Acknowledge → CreateEvents のパイプライン | 5, 7 |
+| `src/Ordering.Domain/BannedSymbols.txt` | ドメインで使用禁止の API（現在時刻、乱数、I/O など） | 7 |
+| `src/Ordering.Contracts/OrderingEvents.cs` | 他のコンテキストに公開するイベントの DTO | 8, 12 |
+| `src/Ordering.Infrastructure/OrderingModule.cs` | 注文コンテキストの入口（`AddOrdering()`、`MapOrderingEndpoints()`） | 7, 14 |
+| `src/Ordering.Infrastructure/PlaceOrder/PlaceOrderCompositionRoot.cs` | DI でインフラを解決し、ワークフローの delegate を組み立てて登録 | 7 |
+| `src/Ordering.Infrastructure/PlaceOrder/CatalogAdapter.cs` | 腐敗防止層。カタログの `ICatalogQueries` を注文の delegate 型に変換 | 12 |
+| `src/Ordering.Infrastructure/PlaceOrder/ExternalServices.cs` | 外部サービスの仮実装（住所確認、メール送信） | 7 |
+| `src/Ordering.Infrastructure/PlaceOrder/OrderFormDto.cs`、`EventMapping.cs` | HTTP の入力 DTO と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
+| `src/Catalog.Contracts/CatalogQueries.cs` | カタログの公開契約（`ProductSummary`、`ICatalogQueries`） | 12 |
+| `src/Catalog.Infrastructure/` | 読み取り（`ProductQueries`）と単純な CRUD（`ProductCommands`）、`AddCatalog()`、`MapCatalogEndpoints()` | 11 |
+| `src/Host/Program.cs` | 各コンテキストの登録とエンドポイントを呼ぶだけ | 14 |
+| `tests/OrderTaking.Tests/PlaceOrderTests.cs` | ワークフローのテスト（コンテナもモックライブラリも使わない） | — |
+| `tests/OrderTaking.Tests/CompositionRootTests.cs` | DI の登録が解決できるか、ライフタイムの不整合がないか | 7 |
+| `tests/OrderTaking.Tests/ArchitectureTests.cs` | 依存の向きの検査 | 7, 12, 14 |
 
 ## 書き方の約束
 
 - **union の switch** では `_` や `default` を使わない。中身が `null`（union の default 値）の場合は `null =>` の腕で受ける。
-  `_` を書くと、ケースを追加したときにコンパイラが漏れを教えてくれなくなるため。
-- **Result の合成** は LINQ のクエリ構文（`from ... in ... select`）で書く。F# のコンピュテーション式の代わり。
-  クエリ式の中では `await` できないので、非同期の処理は先に実行して結果を変数に入れておく（`Workflow.ValidateOrder` 参照）。
+- **Result の合成** は LINQ のクエリ構文（`from ... in ... select`）で書く。クエリ式の中では `await` できないので、非同期の処理は先に実行して結果を変数に入れておく（`Workflow.ValidateOrder` 参照）。
 - **union の組み込みプロパティ `Value`（object）** と名前がぶつかるので、union に足すメンバーは `Code`、`Amount` など別の名前にする。
+- **`Result` は今は注文の `Common` にある。** 2つ目のコンテキストでワークフローを作るときに、共有カーネルのプロジェクトに移す（ルール13）。
 
 ## 注意
 

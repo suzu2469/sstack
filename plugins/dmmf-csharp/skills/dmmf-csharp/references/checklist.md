@@ -39,7 +39,7 @@
 
 ## 8. DTO
 - [ ] シリアライズに DTO が使われ、ドメイン型が API や DB に直接出ていない
-- [ ] DTO ⇔ ドメイン型の変換が境界の層にある
+- [ ] DTO ⇔ ドメイン型の変換が Infrastructure 層にある
 
 ## 9. ユビキタス言語
 - [ ] 名前がドメインの用語に沿っていて、`Manager` / `Helper` / `Data` / `Info` / `Processor` などがない
@@ -63,3 +63,10 @@
 - [ ] `Common` のファイルやモジュールが概念の名前で分かれていて、`Utils` / `Helpers` / `Misc` / `Extensions` のような名前がない
 - [ ] 共通の関数に、ワークフローごとの分岐（フラグ引数など）が入っていない
 - [ ] `Common` のファイルが大きすぎない（目安 300 行）
+
+## 14. プロジェクト構成と依存の向き
+- [ ] コンテキストごとに `X.Contracts`、`X.Domain`、`X.Infrastructure` があり、どのコンテキストも層の役割が同じ（業務ルールは Domain、読み取り・CRUD・I/O・腐敗防止層・DTO の変換・DI の登録・エンドポイントは Infrastructure、外への公開は Contracts）
+- [ ] Domain と Contracts がどこにも依存していない
+- [ ] Infrastructure が、自分の Domain と Contracts、他のコンテキストの Contracts だけに依存している
+- [ ] Host が各コンテキストの入口を呼ぶだけで、ロジックや登録を直接書いていない
+- [ ] 新しいコンテキストや層がアーキテクチャテストに含まれている

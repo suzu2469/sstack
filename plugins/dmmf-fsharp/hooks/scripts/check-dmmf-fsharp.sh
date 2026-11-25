@@ -77,6 +77,12 @@ if [ "$is_domain" = "1" ]; then
     'CLIMutable'
 fi
 
+# ルール14: Contracts はどこにも依存しない
+if printf '%s' "$file_path" | grep -Eq '\.Contracts[/\\]'; then
+  add 14 "Contracts から Domain や Infrastructure を参照しています。Contracts はどこにも依存させず、ドメイン型との変換は Infrastructure に置いてください" \
+    '^[[:space:]]*open[[:space:]]+[A-Za-z0-9_.]*\.(Domain|Infrastructure)\b'
+fi
+
 # ルール13: Common の肥大化（ドメイン層だけ）
 if [ "$is_domain" = "1" ]; then
   base="$(basename "$file_path")"

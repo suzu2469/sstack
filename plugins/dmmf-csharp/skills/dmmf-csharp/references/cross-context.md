@@ -1,12 +1,12 @@
 # ワークフローやドメイン（コンテキスト）をまたぐ依存
 
-実物は `examples/order-taking/src/OrderTaking.Api/PlaceOrder/CatalogAdapter.cs`（注文 → カタログ）。
+実物は `examples/order-taking/src/Ordering.Infrastructure/PlaceOrder/CatalogAdapter.cs`（注文 → カタログ）。
 
 ## 原則
 
 - **ワークフローから別のワークフローを呼ばない。** ワークフローは「コマンドを受けてイベントを返す入口」。入口から別の入口を呼ぶと、エラー型・イベント・トランザクションの境界が絡み合う。
 - **別のコンテキストの内部（型、リポジトリ、テーブル）を直接使わない。**
-- **使う側が「自分に必要なもの」を自分の言葉で delegate 型として宣言し、合成ルートの腐敗防止層で相手の公開 API につなぐ。**
+- **使う側が「自分に必要なもの」を自分の言葉で delegate 型として宣言し、自分の Infrastructure 層の腐敗防止層で、相手の Contracts につなぐ。**
 
 ## 同じコンテキストの中で共有したいとき
 
@@ -39,41 +39,50 @@ public delegate Price GetProductPrice(ProductCode productCode);
 - 型は注文の言葉（`ProductCode`、`Price`）で書く。カタログの型（`ProductSummary`）は出てこない。
 - 必要なものだけを宣言する。「カタログのリポジトリ全体」を受け取らない。
 
-### 2. 提供する側（カタログ）は、公開 API を用意する
+### 2. 提供する側（カタログ）は、Contracts に公開契約を用意する
 
 ```csharp
-// カタログ コンテキストの公開契約
+// Catalog.Contracts — 他のコンテキストはこのプロジェクトだけを参照する
 public sealed record ProductSummary(string ProductCode, string Name, decimal UnitPrice);
-public sealed class ProductQueries(ProductStore store) { public ProductSummary? FindByCode(string code) => ...; }
+
+public interface ICatalogQueries
+{
+    ProductSummary? FindByCode(string productCode);
+    IReadOnlyList<ProductSummary> List();
+}
+
+// Catalog.Infrastructure — 実装と登録はカタログ側
+internal sealed class ProductQueries(ProductStore store) : ICatalogQueries { ... }
+services.AddScoped<ICatalogQueries, ProductQueries>();   // AddCatalog() の中
 ```
 
-### 3. 合成ルートの腐敗防止層でつなぐ
+### 3. 使う側の Infrastructure 層の腐敗防止層でつなぐ
 
 ```csharp
-// API 層: カタログの公開 API を、注文の delegate 型に合わせて変換する
-internal sealed class CatalogAdapter(ProductQueries products)
+// Ordering.Infrastructure — Catalog.Contracts だけを参照し、注文の delegate 型に合わせて変換する
+internal sealed class CatalogAdapter(ICatalogQueries catalog)
 {
-    public bool Exists(ProductCode productCode) => products.FindByCode(productCode.Code) is not null;
+    public bool Exists(ProductCode productCode) => catalog.FindByCode(productCode.Code) is not null;
 
     public Price GetPrice(ProductCode productCode) =>
-        products.FindByCode(productCode.Code) is { } product
+        catalog.FindByCode(productCode.Code) is { } product
             ? Price.Create("Price", product.UnitPrice).ValueOrThrow()
             : throw new InvalidOperationException(...);
 }
 
-// 合成ルート
+// 合成ルート（Ordering.Infrastructure の AddPlaceOrderWorkflow）
 var catalog = sp.GetRequiredService<CatalogAdapter>();
 return Workflow.Create(checkProductCodeExists: catalog.Exists, getProductPrice: catalog.GetPrice, ...);
 ```
 
-- 注文のドメインはカタログを知らず、カタログも注文を知らない。プロジェクト参照もしない。
+- 注文のドメインはカタログを知らず、カタログも注文を知らない。注文の Infrastructure が参照するのはカタログの Contracts だけ。
 - カタログ側の契約が変わっても、直すのは腐敗防止層だけで済む。
-- 相手の公開 API（クエリ、HTTP API、公開 DTO）につなぐ。相手のテーブルを直接読むのは最後の手段。
+- 相手の Contracts（公開インターフェース、公開 DTO）につなぐ。コンテキストが別のサービスに分かれているなら、Contracts の実装を HTTP クライアントにすればよく、使う側は変わらない。相手のテーブルを直接読むのは最後の手段。
 
 ## 処理の結果を別のコンテキストに知らせたいとき
 
-呼び出しではなくイベントで知らせる。ワークフローが返したイベント（`OrderPlaced`、`BillableOrderPlaced` など）を、API 層やメッセージングで相手のコンテキストに届け、相手が自分のワークフローを起動する。
-相手に送るイベントは DTO に変換し、ドメイン型をそのまま渡さない。
+呼び出しではなくイベントで知らせる。ワークフローが返したイベント（`OrderPlaced`、`BillableOrderPlaced` など）を、Infrastructure 層で Contracts のイベント DTO（`Ordering.Contracts`）に変換してメッセージングなどで届け、相手が自分のワークフローを起動する。
+相手は送る側の Contracts だけを参照する。ドメイン型をそのまま渡さない。
 
 ## 型の重複と DRY
 
@@ -106,9 +115,11 @@ Common/
 
 ## アーキテクチャテスト
 
-コンテキスト同士が互いに依存していないことをテストで確かめる。
+コンテキスト同士が Contracts 以外で依存していないことをテストで確かめる（詳細は `references/project-structure.md`）。
 
 ```csharp
-Types.InAssembly(orderingDomainAssembly).ShouldNot().HaveDependencyOn("OrderTaking.Catalog").GetResult();
-Types.InAssembly(catalogAssembly).ShouldNot().HaveDependencyOnAny("OrderTaking.PlaceOrder", "OrderTaking.Common").GetResult();
+// 注文の Domain はカタログに依存しない
+AssertNoDependency(OrderingDomain, "Ordering.Contracts", "Ordering.Infrastructure", "Catalog");
+// 注文の Infrastructure はカタログの Contracts にだけ依存する
+AssertNoDependency(OrderingInfrastructure, "Catalog.Domain", "Catalog.Infrastructure");
 ```

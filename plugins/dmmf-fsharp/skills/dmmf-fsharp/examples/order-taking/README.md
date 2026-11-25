@@ -1,36 +1,77 @@
 # OrderTaking（F#）— 『Domain Modeling Made Functional』の注文ワークフローのお手本
 
 本の第2部・第3部にある「注文を受け付ける（PlaceOrder）」ワークフローを、本の流儀のまま F# で書いたものです。
-注文（ワークフローで作るコアドメイン）と、カタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、注文はカタログを腐敗防止層経由で使います。
+注文（ワークフローで作るコアドメイン）とカタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、どちらも同じ3層構成にしています。
 Result の合成には FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` を使っています。
-コーディングエージェントには「新しいワークフローはこのリポジトリに倣って書くこと」と指示して使います。
+コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
 ```sh
 dotnet test tests/OrderTaking.Tests
-dotnet run --project src/OrderTaking.Api
+dotnet run --project src/Host
 ```
 
-## 構成
+## プロジェクト構成（ルール14）
 
-| パス | 内容 | 対応するルール |
+```
+src/
+  Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
+  Ordering.Domain/           注文の純粋な型とワークフロー（業務ルールはここだけ）
+  Ordering.Infrastructure/   外部サービス、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
+  Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries）
+  Catalog.Domain/            カタログの業務ルールはまだないので空（ワークフローに格上げするときに使う）
+  Catalog.Infrastructure/    保存、読み取り、単純な CRUD、組み立て、エンドポイント
+  Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
+tests/
+  OrderTaking.Tests/         ワークフローのテスト、依存の向きのテスト
+```
+
+依存の向き:
+
+| プロジェクト | 参照してよいもの |
+|---|---|
+| `X.Domain` | なし（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
+| `X.Contracts` | なし |
+| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts` |
+| `Host` | 各コンテキストの `Infrastructure` |
+
+どのコンテキストも層の役割は同じで、違いは Domain 層が厚いか空かだけです。
+
+| 置くもの | 層 |
+|---|---|
+| 業務ルール（制約付きの型、状態ごとの型、ワークフロー） | Domain |
+| 読み取り（クエリ）、単純な CRUD | Infrastructure |
+| DB、外部 API、メール送信などの I/O | Infrastructure |
+| 他のコンテキストへの腐敗防止層 | 使う側の Infrastructure |
+| DTO とドメイン型の変換 | Infrastructure |
+| 組み立て（`OrderingModule.compose`）、エンドポイント（`OrderingModule.mapEndpoints`） | Infrastructure |
+| 他のコンテキストに公開する型や関数のレコード | Contracts |
+
+## 主なファイル
+
+| パス | 内容 | ルール |
 |---|---|---|
-| `src/OrderTaking.Domain/Common/SimpleTypes.fs` | 制約付きの単純型（private な単一ケース共用体 + create/value） | 1, 2, 3 |
-| `src/OrderTaking.Domain/Common/CompoundTypes.fs` | 複合型（`CustomerInfo`、`Address`） | 1 |
-| `src/OrderTaking.Domain/PlaceOrder/PublicTypes.fs` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
-| `src/OrderTaking.Domain/PlaceOrder/InternalTypes.fs` | 途中の状態（`ValidatedOrder`）と各ステップの関数の型 | 4, 5 |
-| `src/OrderTaking.Domain/PlaceOrder/Implementation.fs` | Validate → Price → Acknowledge → CreateEvents の実装 | 5, 6, 7 |
-| `src/OrderTaking.Catalog/` | カタログ コンテキスト。業務ルールがほぼないので、ワークフローにせず読み取り（`ProductQueries`）と単純な CRUD（`ProductCommands`）だけで作る | 11 |
-| `src/OrderTaking.Api/CatalogAdapter.fs` | 腐敗防止層。カタログの公開 API を注文の関数の型（`CheckProductCodeExists`、`GetProductPrice`）に変換する | 12 |
-| `src/OrderTaking.Api/Dto.fs` | DTO とドメイン型の変換 | 8 |
-| `src/OrderTaking.Api/Program.fs` | 合成ルート（依存の部分適用）とエンドポイント | 7 |
+| `src/Ordering.Domain/Common/SimpleTypes.fs` | 制約付きの単純型（private な単一ケース共用体 + create/value） | 1, 2, 3 |
+| `src/Ordering.Domain/Common/CompoundTypes.fs` | 複合型（`CustomerInfo`、`Address`） | 1 |
+| `src/Ordering.Domain/PlaceOrder/PublicTypes.fs` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
+| `src/Ordering.Domain/PlaceOrder/InternalTypes.fs` | 途中の状態（`ValidatedOrder`）と各ステップの関数の型 | 4, 5 |
+| `src/Ordering.Domain/PlaceOrder/Implementation.fs` | Validate → Price → Acknowledge → CreateEvents の実装 | 5, 6, 7 |
+| `src/Ordering.Contracts/OrderingEvents.fs` | 他のコンテキストに公開するイベントの DTO | 8, 12 |
+| `src/Ordering.Infrastructure/OrderingModule.fs` | 注文コンテキストの入口（`compose`、`mapEndpoints`） | 7, 14 |
+| `src/Ordering.Infrastructure/CatalogAdapter.fs` | 腐敗防止層。カタログの `CatalogQueries` を注文の関数の型に変換 | 12 |
+| `src/Ordering.Infrastructure/ExternalServices.fs` | 外部サービスの仮実装（住所確認、メール送信） | 7 |
+| `src/Ordering.Infrastructure/OrderFormDto.fs`、`EventMapping.fs` | HTTP の入力 DTO と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
+| `src/Catalog.Contracts/CatalogQueries.fs` | カタログの公開契約（`ProductSummary`、`CatalogQueries`） | 12 |
+| `src/Catalog.Infrastructure/` | 読み取り（`ProductQueries`）と単純な CRUD（`ProductCommands`）、`CatalogModule` | 11 |
+| `src/Host/Program.fs` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
-| `tests/OrderTaking.Tests/ArchitectureTests.fs` | ドメインが Web/DB/IO に依存していないか、注文とカタログが互いに依存していないかの検査 | 7, 12 |
+| `tests/OrderTaking.Tests/ArchitectureTests.fs` | 依存の向きの検査 | 7, 12, 14 |
 
 ## 書き方の約束
 
 - 判別共用体の `match` では `| _ ->` を使わず、ケースを列挙する。ケースを追加したときにコンパイラ（FS0025）が漏れを教えてくれるようにするため。
 - 同じフィールド名のレコードが複数あるので、レコードを作るときは `{ 型名.最初のフィールド = ... }` と型名で修飾するか、`let x: 型 = { ... }` と型注釈を付ける。
 - ファイルの順番がコンパイル順。型のファイル → 実装のファイルの順に並べる。
+- `event` は F# の予約語なので、変数名に使わない。
 
 ## 注意
 

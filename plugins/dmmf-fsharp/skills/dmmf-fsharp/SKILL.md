@@ -16,9 +16,10 @@ metadata:
 Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
 
 同梱資料（このスキルのディレクトリからの相対パス）:
-- `examples/order-taking/` — 本の注文ワークフローを F# で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/OrderTaking.Domain/PlaceOrder/PublicTypes.fs`、`InternalTypes.fs`、`Implementation.fs`、`Common/SimpleTypes.fs` を読む
+- `examples/order-taking/` — 本の注文ワークフローを F# で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/Ordering.Domain/PlaceOrder/PublicTypes.fs`、`InternalTypes.fs`、`Implementation.fs`、`Common/SimpleTypes.fs` を読む
 - `references/fsharp-tips.md` — F# でつまずきやすい点（レコードのフィールド名の衝突、コンパイル順、FsToolkit の使い方）
 - `references/checklist.md` — レビューチェックリスト
+- `references/project-structure.md` — プロジェクト構成（コンテキストごとの Contracts / Domain / Infrastructure）と依存の向き
 - `references/project-setup.md` — ビルド設定・アーキテクチャテストの入れ方
 - `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
 - `references/cross-context.md` — ワークフローやコンテキストをまたぐ依存の扱い方
@@ -67,12 +68,12 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践す�
 
 ### 7. 副作用は端に寄せる（純粋なコア）
 - ドメイン層は純粋関数だけにする。DB、HTTP、ファイル、`printfn`、現在時刻（`DateTime.Now`）、乱数、`Guid.NewGuid`、ロガーをドメインから直接使わない。
-- 依存は関数の型で定義して引数で受け取る（`CheckProductCodeExists`、`GetProductPrice` など）。依存の引数を先、データの引数を後に並べ、合成ルートで部分適用する。ドメインにインターフェースや DI コンテナを持ち込まない。
+- 依存は関数の型で定義して引数で受け取る（`CheckProductCodeExists`、`GetProductPrice` など）。依存の引数を先、データの引数を後に並べ、Infrastructure 層の合成ルート（`<Context>Module.compose`）で部分適用する。ドメインにインターフェースや DI コンテナを持ち込まない。
 - I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
 
 ### 8. 境界では DTO を使う
 - API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。DTO は `[<CLIMutable>]` のレコードで、プリミティブ・配列・null 許容の値だけを持つ（判別共用体や option はそのままシリアライズしない）。
-- DTO → ドメイン型は検証付きの変換（`Result` を返す）、ドメイン型 → DTO は常に成功する変換にする。変換コードは境界の層に置く。
+- DTO → ドメイン型は検証付きの変換（`Result` を返す）、ドメイン型 → DTO は常に成功する変換にする。変換コードは Infrastructure 層に置く。
 
 ### 9. ユビキタス言語
 - 型名・関数名・イベント名はドメインエキスパートの用語に合わせる。`Manager`、`Helper`、`Data`、`Info`、`Processor` など技術的な名前をドメインに持ち込まない。
@@ -92,8 +93,8 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践す�
 
 ### 12. ワークフローやコンテキストをまたぐ依存
 - ワークフローから別のワークフローを呼ばない。共通の処理は `Common` の純粋関数に、共通の型は `Common` に切り出す。
-- 別のコンテキストの内部（型、リポジトリ、テーブル）を直接使わない。プロジェクト参照もしない。
-- 別のコンテキストのものが必要なら、使う側が必要なものだけを自分の言葉で関数の型として宣言し、合成ルートの腐敗防止層（アダプター）で相手の公開 API につなぐ。
+- 別のコンテキストの内部（Domain、Infrastructure、テーブル）を直接使わない。参照してよいのは相手の Contracts だけ。
+- 別のコンテキストのものが必要なら、使う側が必要なものだけを自分の言葉で関数の型として宣言し、自分の Infrastructure 層の腐敗防止層（アダプター）で相手の Contracts につなぐ。
 - 処理の結果を別のコンテキストに知らせるときは、呼び出しではなくイベントを使う。
 - コンテキストごとに似た型ができるのは意図的な重複。共有するのは本当に意味が同じ小さな型だけにする（共有カーネル）。
 - 詳細は `references/cross-context.md`。
@@ -106,6 +107,14 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践す�
 - `Common` のファイルが大きくなった（目安 300 行）ら、概念ごとの分割を提案する。特定の概念ばかり増え続けるなら、その概念を別のコンテキストに切り出すことを提案する。
 - コンテキストをまたぐ共有カーネルは、意味が完全に同じ小さな型だけにする。
 - 詳細は `references/cross-context.md` の「Common を肥大化させない」。
+
+### 14. プロジェクト構成と依存の向き
+- 境界づけられたコンテキストごとに `X.Contracts`、`X.Domain`、`X.Infrastructure` の3つのプロジェクトを作り、Host は各コンテキストの入口を呼ぶだけにする。
+- どのコンテキストも層の役割は同じにする。業務ルールは Domain、読み取り・CRUD・I/O・腐敗防止層・DTO の変換・組み立て・エンドポイントは Infrastructure、他のコンテキストへの公開は Contracts。ワークフローを使わないコンテキストは Domain が空なだけで、構成は変えない。
+- 依存の向き：Domain と Contracts はどこにも依存しない。Infrastructure は自分の Domain と Contracts、他のコンテキストの Contracts だけに依存する。Host は各コンテキストの Infrastructure だけに依存する。
+- 依存の向きはアーキテクチャテストで検査する。新しいコンテキストを足したら、テストにも足す。
+- 小規模なら1プロジェクトの中のフォルダーと名前空間（`X.Domain` など）で分けてもよいが、名前と依存の向きは同じにそろえる。
+- 詳細は `references/project-structure.md`。
 
 ## プロジェクト設定
 
