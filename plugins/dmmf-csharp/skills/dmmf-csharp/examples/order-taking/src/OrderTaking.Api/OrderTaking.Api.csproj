@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OrderTaking.Domain\OrderTaking.Domain.csproj" />
+    <ProjectReference Include="..\OrderTaking.Catalog\OrderTaking.Catalog.csproj" />
   </ItemGroup>
 
 </Project>

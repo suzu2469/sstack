@@ -2,12 +2,14 @@
 
   <ItemGroup>
     <Compile Include="Dto.fs" />
+    <Compile Include="CatalogAdapter.fs" />
     <Compile Include="FakeServices.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OrderTaking.Domain\OrderTaking.Domain.fsproj" />
+    <ProjectReference Include="..\OrderTaking.Catalog\OrderTaking.Catalog.fsproj" />
   </ItemGroup>
 
 </Project>

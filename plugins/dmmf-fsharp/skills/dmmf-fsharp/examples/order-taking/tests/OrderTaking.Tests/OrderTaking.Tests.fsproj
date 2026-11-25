@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OrderTaking.Domain\OrderTaking.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\OrderTaking.Catalog\OrderTaking.Catalog.fsproj" />
   </ItemGroup>
 
 </Project>

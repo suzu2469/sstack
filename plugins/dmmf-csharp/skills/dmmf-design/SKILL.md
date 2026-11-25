@@ -20,7 +20,9 @@ metadata:
 
 1. **ルールとお手本を読む。** `dmmf-csharp` スキルを読み込み、そのお手本（`examples/order-taking/src/OrderTaking.Domain/PlaceOrder/PublicTypes.cs` と `InternalTypes.cs`、`Common/SimpleTypes.cs`）を読む。既存のコードベースにドメイン層があれば、その命名・名前空間・共有カーネル（Result 型など）も確認する。
 
-2. **ドメインを聞き取る。** 次のうち、説明やコードから分からないものだけを質問する（まとめて一度に、最大4問）。
+2. **ワークフローにすべきかを判断する。** 説明から、読み取り（クエリ）や単純な CRUD で済むと分かれば、ワークフローにせず `dmmf-csharp` スキルの `references/workflow-or-not.md` の形で作ることを提案して止まる。業務ルールや状態の遷移、イベントがあるならワークフローとして続ける。別のコンテキストの情報が必要なら、`dmmf-csharp` スキルの `references/cross-context.md` に従って、必要なものを依存として宣言する。
+
+3. **ドメインを聞き取る。** 次のうち、説明やコードから分からないものだけを質問する（まとめて一度に、最大4問）。
    - トリガーとなるコマンドと、その入力項目
    - 成功したときに起きること（出力イベント）
    - 失敗の種類（エラー）
@@ -30,20 +32,20 @@ metadata:
    - 「AまたはB」になる選択肢と、「少なくとも一方は必須」のような業務ルール
    ユーザーが不在なら、最も自然な解釈で進め、仮定を設計メモに書く。
 
-3. **型を書く。** お手本と同じ構成で、ワークフロー用のフォルダーに次を作る。
+4. **型を書く。** お手本と同じ構成で、ワークフロー用のフォルダーに次を作る。
    - `PublicTypes.cs`：未検証の入力（`Unvalidated*`、ここだけプリミティブ可）、出力イベントの union、エラーの union、ワークフロー本体の delegate、依存の delegate
    - `InternalTypes.cs`：途中の状態の型（`internal`）と、各ステップの delegate（例：`internal delegate Result<PricedOrder, PricingError> PriceOrder(GetProductPrice getProductPrice, ValidatedOrder order);`）
    - 新しい制約付きの単純型が必要なら共有カーネルに追加する。`Create` の本体は `=> throw new NotImplementedException();` でよい（実装フェーズで置き換える）
    - ステップの関数本体やワークフローの実装は**書かない**
 
-4. **ビルドが通るか確認する。** `dotnet build` が使えれば実行し、型の誤りを直す。
+5. **ビルドが通るか確認する。** `dotnet build` が使えれば実行し、型の誤りを直す。
 
-5. **設計メモを提示して止まる。** 次の形で短くまとめ、ユーザーの確認を待つ。承認されるまで実装に進まない。
+6. **設計メモを提示して止まる。** 次の形で短くまとめ、ユーザーの確認を待つ。承認されるまで実装に進まない。
    - 状態の流れ（例：`UnvalidatedOrder → ValidatedOrder → PricedOrder`）
    - ワークフローのシグネチャ（入力 → 出力イベント / エラー）
-   - 依存（I/O）の一覧
+   - 依存（I/O）の一覧。別のコンテキストへの依存は、どの公開 API に腐敗防止層でつなぐ想定かも書く
    - 型で表現した業務ルール（どの union や制約型で表したか）
    - 新しく出てきた用語（`docs/glossary.md` への追記案）
    - 仮定したこと・確認したいこと
 
-承認後に実装を頼まれたら、`dmmf-csharp` スキルのルールに従って `Workflow.cs` 相当を実装し、`NotImplementedException` をすべて置き換える。あわせて、`references/composition-root.md` に従って境界の層に `Add<ワークフロー名>Workflow()` の登録を追加し、インフラの実装（仮実装でもよい）を用意する。
+承認後に実装を頼まれたら、`dmmf-csharp` スキルのルールに従って `Workflow.cs` 相当を実装し、`NotImplementedException` をすべて置き換える。あわせて、`dmmf-csharp` スキルの `references/composition-root.md` に従って境界の層に `Add<ワークフロー名>Workflow()` の登録を追加し、インフラの実装（仮実装でもよい）を用意する。

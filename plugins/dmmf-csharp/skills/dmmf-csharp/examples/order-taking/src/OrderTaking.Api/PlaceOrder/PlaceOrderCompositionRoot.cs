@@ -9,9 +9,10 @@ public static class PlaceOrderCompositionRoot
 {
     public static IServiceCollection AddPlaceOrderWorkflow(this IServiceCollection services)
     {
-        // 1. インフラの実装を登録する
+        // 1. インフラの実装と、他のコンテキストとの腐敗防止層を登録する
         //    本番で DbContext を使うなら Scoped になるので、それに合わせて Scoped にしておく
-        services.AddScoped<ProductCatalog>();
+        //    （CatalogAdapter が使う ProductQueries は AddCatalog() で登録される）
+        services.AddScoped<CatalogAdapter>();
         services.AddScoped<AddressValidationClient>();
         services.AddScoped<EmailSender>();
 
@@ -19,7 +20,7 @@ public static class PlaceOrderCompositionRoot
         //    ライフタイムは依存の中で最も短いもの（Scoped）に合わせる
         services.AddScoped<PlaceOrderWorkflow>(sp =>
         {
-            var catalog = sp.GetRequiredService<ProductCatalog>();
+            var catalog = sp.GetRequiredService<CatalogAdapter>();
             var addresses = sp.GetRequiredService<AddressValidationClient>();
             var email = sp.GetRequiredService<EmailSender>();
 

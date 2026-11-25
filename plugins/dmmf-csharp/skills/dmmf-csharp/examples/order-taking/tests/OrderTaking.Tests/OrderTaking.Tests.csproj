@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OrderTaking.Domain\OrderTaking.Domain.csproj" />
     <ProjectReference Include="..\..\src\OrderTaking.Api\OrderTaking.Api.csproj" />
+    <ProjectReference Include="..\..\src\OrderTaking.Catalog\OrderTaking.Catalog.csproj" />
   </ItemGroup>
 
 </Project>
