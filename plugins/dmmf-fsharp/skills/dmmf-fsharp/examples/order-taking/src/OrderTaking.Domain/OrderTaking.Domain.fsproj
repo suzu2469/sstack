@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ドメイン層: 純粋なロジックだけ。Web や DB のパッケージは参照しない -->
+  <!-- F# はファイルの順番がコンパイル順。型 → 実装の順に並べる -->
+
+  <ItemGroup>
+    <Compile Include="Common/SimpleTypes.fs" />
+    <Compile Include="Common/CompoundTypes.fs" />
+    <Compile Include="PlaceOrder/PublicTypes.fs" />
+    <Compile Include="PlaceOrder/InternalTypes.fs" />
+    <Compile Include="PlaceOrder/Implementation.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FsToolkit.ErrorHandling" Version="4.18.0" />
+  </ItemGroup>
+
+</Project>

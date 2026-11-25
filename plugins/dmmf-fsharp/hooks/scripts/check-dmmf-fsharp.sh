@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# DMMF ルールの簡易チェック（F#、PostToolUse フック）
+# 編集された .fs ファイルを grep で調べ、違反の疑いがあればエージェントに伝える。
+# 正確な判定ではないので、最終的な判断はエージェントとレビューに任せる。
+#
+# 設定（環境変数）:
+#   DMMF_DOMAIN_PATH_PATTERN  ドメイン層とみなすパスの正規表現（既定: [Dd]omain）
+#   DMMF_HOOK_DISABLED=1      チェックを無効にする
+# 特定の行を対象外にするには、その行に「// dmmf-ignore: 理由」と書く。
+
+set -u
+[ "${DMMF_HOOK_DISABLED:-0}" = "1" ] && exit 0
+
+input="$(cat)"
+
+# --- 編集されたファイルのパスを取り出す（jq → python3 → sed の順に試す） ---
+file_path=""
+if command -v jq >/dev/null 2>&1; then
+  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)"
+elif command -v python3 >/dev/null 2>&1; then
+  file_path="$(printf '%s' "$input" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("tool_input",{}).get("file_path",""))' 2>/dev/null)"
+else
+  file_path="$(printf '%s' "$input" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"(.*)"/\1/; s/\\\\/\\/g')"
+fi
+
+case "$file_path" in
+  *.fs) ;;
+  *) exit 0 ;;
+esac
+[ -f "$file_path" ] || exit 0
+
+# テストコードは対象外
+if printf '%s' "$file_path" | grep -Eq '([Tt]ests?)[/\\.]'; then
+  exit 0
+fi
+
+domain_pattern="${DMMF_DOMAIN_PATH_PATTERN:-[Dd]omain}"
+is_domain=0
+printf '%s' "$file_path" | grep -Eq "$domain_pattern" && is_domain=1
+
+findings=""
+add() {
+  # $1: ルール, $2: 説明, $3: grep -nE の正規表現, $4: 除外する正規表現（任意）
+  local hits
+  # コメント行と、「dmmf-ignore」と書いた行は対象外
+  hits="$(grep -nE -- "$3" "$file_path" 2>/dev/null | grep -Ev '^[0-9]+:[[:space:]]*(//|\(\*)' | grep -v 'dmmf-ignore')"
+  if [ -n "${4:-}" ] && [ -n "$hits" ]; then
+    hits="$(printf '%s\n' "$hits" | grep -Ev -- "$4")"
+  fi
+  if [ -n "$hits" ]; then
+    lines="$(printf '%s\n' "$hits" | cut -d: -f1 | head -10 | paste -sd, -)"
+    findings="${findings}- ルール$1（${lines}行目）: $2
+"
+  fi
+}
+
+# すべての（テスト以外の）F# ファイル
+add 2 "match に | _ -> の腕があります。判別共用体への match ならケースを列挙してください。string や数値への match なら問題ありません" \
+  '^[[:space:]]*\|[[:space:]]*_[[:space:]]*->'
+
+# ドメイン層だけ
+if [ "$is_domain" = "1" ]; then
+  add 7 "ドメインで現在時刻を直接取得しています。値か関数を引数で渡してください" \
+    'DateTime(Offset)?\.(Now|UtcNow|Today)\b'
+  add 7 "ドメインで ID や乱数を直接生成しています。関数を引数で渡してください" \
+    'Guid\.NewGuid|Random\(|Random\.Shared'
+  add 7 "ドメインで I/O（コンソール・ファイル・HTTP・DB）を使っています。依存は関数として引数で渡してください" \
+    '\b(printf|printfn|eprintf|eprintfn)\b|\b(Console|File|Directory)\.|HttpClient|DbContext|ILogger'
+  add 6 "ドメインで例外を使っています。ドメインのエラーなら Result で返してください（回復不能なプログラミングエラーなら dmmf-ignore で理由を書く）" \
+    '\b(failwith|failwithf|raise|invalidArg|invalidOp|nullArg)\b'
+  add 10 "ドメインで可変な値を使っています。不変にしてください" \
+    '\bmutable\b|ResizeArray|Dictionary<|<-'
+  add 10 "ドメインにクラスの継承やインターフェースがあります。レコード・判別共用体・関数で表せないか検討してください" \
+    '^[[:space:]]*(inherit|interface)\b|^[[:space:]]*abstract[[:space:]]+member'
+  add 8 "ドメイン型に CLIMutable が付いています。CLIMutable は DTO だけに使ってください" \
+    'CLIMutable'
+fi
+
+[ -z "$findings" ] && exit 0
+
+reason="DMMF 簡易チェックで違反の疑いが見つかりました（${file_path}）:
+${findings}
+dmmf-fsharp スキルのルールに照らして確認し、本当に違反なら直してください。誤検出なら無視してかまいません。"
+
+if command -v jq >/dev/null 2>&1; then
+  jq -n --arg r "$reason" '{decision: "block", reason: $r}'
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import sys,json; print(json.dumps({"decision":"block","reason":sys.argv[1]}, ensure_ascii=False))' "$reason"
+else
+  # JSON を組み立てられない環境では、終了コード 2 と標準エラーでエージェントに伝える
+  printf '%s\n' "$reason" >&2
+  exit 2
+fi
+exit 0

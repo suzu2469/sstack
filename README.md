@@ -1,41 +1,35 @@
-# dmmf-csharp
+# dmmf-skills
 
-Scott Wlaschin『Domain Modeling Made Functional』の流儀を、C# 15（.NET 11）の union 型を使ってコーディングエージェントに守らせるためのプラグインです。
+Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディングエージェント（Claude Code）に守らせるためのプラグイン集です。
 
-## 中身
-
-| 種類 | 名前 | 役割 |
+| プラグイン | 対象 | 中身 |
 |---|---|---|
-| スキル | `dmmf-csharp` | C# のドメインコードを書く・直す・レビューするときに自動で読み込まれるルール集。お手本コード（本の注文ワークフロー）、union 型の注意点、チェックリスト、プロジェクト設定を同梱 |
-| スキル | `/dmmf-design` | 新しいワークフローの「型だけ」を設計し、確認待ちで止まる。例: `/dmmf-design 注文をキャンセルする` |
-| スキル | `/dmmf-review` | 未コミットの変更（または指定したファイル）をレビュー用エージェントでチェックし、修正を手伝う |
-| エージェント | `dmmf-reviewer` | 読み取り専用のレビュアー。違反をルール番号・ファイルと行・修正案付きで報告する |
-| フック | 編集後の簡易チェック | `.cs` ファイルの編集後に grep で違反の疑い（union の switch の `_`、ドメインでの `DateTime.Now`・例外・setter など）を調べてエージェントに伝える |
+| [`dmmf-csharp`](plugins/dmmf-csharp) | C# 15（.NET 11、union 型） | ルールのスキル、`/dmmf-design`、`/dmmf-review`、`dmmf-reviewer` エージェント、`.cs` 編集後の簡易チェック |
+| [`dmmf-fsharp`](plugins/dmmf-fsharp) | F#（FsToolkit.ErrorHandling） | ルールのスキル、`/dmmf-fs-design`、`/dmmf-fs-review`、`dmmf-fs-reviewer` エージェント、`.fs` 編集後の簡易チェック |
+
+どちらも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを同梱しています。
 
 ## インストール（Claude Code）
 
 ```
-/plugin marketplace add suzu2469/dmmf-csharp
-/plugin install dmmf-csharp@dmmf-csharp
+/plugin marketplace add suzu2469/dmmf-skills
+/plugin install dmmf-csharp@dmmf-skills
+/plugin install dmmf-fsharp@dmmf-skills
 ```
 
-private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
+使う言語の方だけ入れれば大丈夫です。private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
 
-## 使い方
+## ルール（両言語共通）
 
-1. 新しいワークフローは `/dmmf-design <説明>` で型から設計し、内容を確認してから実装を頼む
-2. 実装後やコミット前に `/dmmf-review` でレビューする
-3. ルールをビルドでも強制したい場合は、`skills/dmmf-csharp/references/project-setup.md` の設定（警告をエラーに、禁止 API、アーキテクチャテスト）をプロジェクトに入れる
+1. プリミティブを裸で使わない（制約付きの単純型 + スマートコンストラクタ）
+2. 選択肢は union / 判別共用体で表し、ワイルドカードで網羅性を潰さない
+3. 不正な状態を表現不可能にする
+4. ライフサイクルの状態ごとに別の型にする
+5. ワークフローは関数のパイプライン
+6. ドメインのエラーは Result で返す
+7. 副作用は端に寄せる（純粋なコア、依存は関数で渡す）
+8. 境界では DTO を使う
+9. ユビキタス言語
+10. 不変性
 
-## フックの設定
-
-- ドメイン層の判定は、ファイルパスに `Domain` / `domain` を含むかどうかで行います。変えたい場合は環境変数 `DMMF_DOMAIN_PATH_PATTERN` に正規表現を設定します
-- テストプロジェクト（パスに `Tests` / `test` を含むもの）は対象外です
-- 特定の行を対象外にするには、行末に `// dmmf-ignore: 理由` と書きます
-- 一時的に止めるには `DMMF_HOOK_DISABLED=1` を設定します
-- bash が必要です（Windows では Git Bash や WSL）
-
-## 注意
-
-- 同梱のお手本コードは、作成時の環境に .NET 11 SDK がなかったためコンパイル未確認です。最初に `dotnet test` を通してください
-- フックは grep による簡易チェックなので、誤検出や見逃しがあります。正確な検出には Roslyn アナライザーが必要です
+詳細は各プラグインのスキル（`skills/*/SKILL.md`）を参照してください。

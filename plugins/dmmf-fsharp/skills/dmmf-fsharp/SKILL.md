@@ -1,0 +1,88 @@
+---
+name: dmmf-fsharp
+description: >
+  This skill should be used whenever F# domain logic is designed, written, changed or reviewed:
+  domain types, constrained types, workflows, validation, or business rules in an F# / .NET project.
+  Trigger phrases include "ドメインモデル", "制約付きの型", "ワークフローを実装", "業務ロジック",
+  "バリデーション", "DDD", "Domain Modeling Made Functional", "DMMF", "implement the workflow",
+  "add a domain type". It enforces the Domain Modeling Made Functional style in F#: discriminated
+  unions, private constrained types, Result with computation expressions, a pure core and DTO boundaries.
+metadata:
+  version: "0.1.0"
+---
+
+# F# 関数型ドメインモデリング（DMMF 流）
+
+Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
+
+同梱資料（このスキルのディレクトリからの相対パス）:
+- `examples/order-taking/` — 本の注文ワークフローを F# で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/OrderTaking.Domain/PlaceOrder/PublicTypes.fs`、`InternalTypes.fs`、`Implementation.fs`、`Common/SimpleTypes.fs` を読む
+- `references/fsharp-tips.md` — F# でつまずきやすい点（レコードのフィールド名の衝突、コンパイル順、FsToolkit の使い方）
+- `references/checklist.md` — レビューチェックリスト
+- `references/project-setup.md` — ビルド設定・アーキテクチャテストの入れ方
+
+## 作業手順（必須）
+
+1. **型だけを先に書く。** ワークフローの入力・状態・出力イベント・エラー・依存（I/O）、各ステップの関数の型を定義する。実装はまだ書かない。新しいワークフローなら `/dmmf-fs-design` の手順に従う。
+2. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。
+3. 承認後に実装する。
+4. `references/checklist.md` で自己点検し、違反を直してから報告する。大きな変更では `dmmf-fs-reviewer` エージェントにレビューさせる。
+
+## ルール
+
+### 1. プリミティブを裸で使わない（制約付きの単純型）
+- ドメインで `string` / `int` / `decimal` / `Guid` を裸で使わない。`EmailAddress`、`OrderId`、`UnitQuantity` などの型で包む。
+- 制約付きの単純型は **private な単一ケースの判別共用体** にする：`type EmailAddress = private EmailAddress of string`
+- 同じ名前のモジュールに `create`（`Result<_, ValidationError>` を返す）と `value` を置く。外からは `create` でしか作れないようにする。
+- 制約付きのレコードが必要なら `type X = private { ... }` にする。
+- 例外：外部から来たままの値を表す `Unvalidated*` 型と DTO だけはプリミティブを使ってよい。
+- 検証済みの部品だけでできている複合型（`CustomerInfo`、`Address` など）は普通のレコードでよい。
+
+### 2. 選択肢は判別共用体で表す
+- 「AまたはB」は判別共用体で表す。bool フラグ、option フィールドの組み合わせ、種別コード文字列で表さない。
+- 判別共用体の `match` / `function` には `| _ ->` の腕を書かず、ケースを列挙する。ケースを追加したときにコンパイラ（FS0025）が漏れを指摘できなくなるため。複数ケースを同じ扱いにしたいときは `| A _ | B _ -> ...` と並べる。
+- `string` や数値への `match` では `| _ ->` を使ってよい。
+- ケース名が汎用的（`None`、`Error` などと衝突しうる）なら `[<RequireQualifiedAccess>]` を付ける。
+
+### 3. 不正な状態を表現不可能にする
+- 業務ルール（「メールか住所の少なくとも一方は必須」など）は、検証コードより先に型で表現できないか検討する。
+- 空であってはならない集合は `NonEmptyList` のような型にする。
+
+### 4. ライフサイクルの状態ごとに別の型にする
+- `Order` に `Status` フィールドを持たせるのではなく、`UnvalidatedOrder` → `ValidatedOrder` → `PricedOrder` のように状態ごとに型を分ける。
+- 状態遷移は「前の状態の型 → 次の状態の型」の関数にする。途中の状態の型は `internal` にしてよい。
+
+### 5. ワークフローは関数のパイプライン
+- ワークフローは関数の型として定義する：`type PlaceOrderWorkflow = UnvalidatedOrder -> Async<Result<PlaceOrderEvent list, PlaceOrderError>>`
+- 各ステップも関数の型（`type ValidateOrder = ...`）として先に宣言し、実装は `let validateOrder: ValidateOrder = fun ... ->` の形で型に合わせる。
+- Result の合成は FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` で書く。リストの検証は `List.traverseResultM`。すべてのエラーを集めたいときは `validation { }` と `and!` を使う。
+- 出力イベントやエラーも判別共用体にする。ステップごとのエラー型は `Result.mapError` / `AsyncResult.mapError` でワークフローのエラー型に包む。
+
+### 6. エラーは Result で返す
+- ドメインのエラー（検証失敗、業務ルール違反）は例外にせず `Result` を返す。
+- `failwith` / `raise` / `invalidArg` / `invalidOp` は、インフラ障害と回復不能なプログラミングエラーだけに使う。
+
+### 7. 副作用は端に寄せる（純粋なコア）
+- ドメイン層は純粋関数だけにする。DB、HTTP、ファイル、`printfn`、現在時刻（`DateTime.Now`）、乱数、`Guid.NewGuid`、ロガーをドメインから直接使わない。
+- 依存は関数の型で定義して引数で受け取る（`CheckProductCodeExists`、`GetProductPrice` など）。依存の引数を先、データの引数を後に並べ、合成ルートで部分適用する。ドメインにインターフェースや DI コンテナを持ち込まない。
+- I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
+
+### 8. 境界では DTO を使う
+- API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。DTO は `[<CLIMutable>]` のレコードで、プリミティブ・配列・null 許容の値だけを持つ（判別共用体や option はそのままシリアライズしない）。
+- DTO → ドメイン型は検証付きの変換（`Result` を返す）、ドメイン型 → DTO は常に成功する変換にする。変換コードは境界の層に置く。
+
+### 9. ユビキタス言語
+- 型名・関数名・イベント名はドメインエキスパートの用語に合わせる。`Manager`、`Helper`、`Data`、`Info`、`Processor` など技術的な名前をドメインに持ち込まない。
+- 新しい用語が出たら `docs/glossary.md` への追記を提案する。
+
+### 10. 不変性と関数中心
+- ドメインで `mutable`、`ResizeArray`、`Dictionary`、配列の書き換えを使わない。コレクションは `list` / `Map` / `Set` を使う。
+- ドメインはクラスや継承ではなく、レコード・判別共用体・モジュールの関数で書く。
+
+## プロジェクト設定
+
+ビルド設定とアーキテクチャテストが未導入なら、`references/project-setup.md` の内容の追加を提案する。
+
+## 編集時の簡易チェック
+
+このプラグインは `.fs` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への `match` の `| _ ->` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。
