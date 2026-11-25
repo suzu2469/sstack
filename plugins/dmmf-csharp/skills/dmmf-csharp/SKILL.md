@@ -20,6 +20,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 - `references/union-types.md` — C# 15 の union 型の注意点
 - `references/checklist.md` — レビューチェックリスト
 - `references/project-setup.md` — ビルド設定・禁止 API・アーキテクチャテストの入れ方
+- `references/composition-root.md` — .NET の DI で合成ルートを組み立てる方法
 
 ## 作業手順（必須）
 
@@ -67,8 +68,12 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 
 ### 7. 副作用は端に寄せる（純粋なコア）
 - ドメイン層は純粋関数だけにする。DB、HTTP、ファイル、現在時刻（`DateTime.Now`）、乱数、`Guid.NewGuid`、ロガーをドメインから直接使わない。
-- 依存は delegate 型で定義して引数で渡す（`CheckProductCodeExists`、`GetProductPrice` など）。DI コンテナは合成ルートだけで使う。
-- I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
+- 依存は名前付きの delegate 型で定義して引数で渡す（`CheckProductCodeExists`、`GetProductPrice` など）。`Func<...>` は使わない（DI に登録したときに型がぶつかるため）。
+- I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。途中で問い合わせが要らないなら、関数を注入するより先にデータを読み込んで値で渡す。
+- **合成ルートは .NET の DI で組み立てる。** インフラの実装（`DbContext` や `HttpClient` を使うクラス）は DI に登録し、ファクトリでそれらを解決してワークフローの delegate に組み立て、delegate 型として登録する。エンドポイントやハンドラーは delegate を `[FromServices]` で受け取る。
+- ドメイン層に `IServiceProvider`、`IServiceCollection`、コンストラクタ注入のサービスクラスを持ち込まない。DI の登録コードは境界の層（API プロジェクトなど）に置く。
+- テストではコンテナを使わず、`Workflow.Create` にラムダを渡して組み立てる。
+- 詳細とライフタイムの決め方は `references/composition-root.md`。
 
 ### 8. 境界では DTO を使う
 - API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。

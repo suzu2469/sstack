@@ -66,6 +66,8 @@ if [ "$is_domain" = "1" ]; then
     'Guid\.NewGuid\(|new Random\(|Random\.Shared'
   add 7 "ドメインで I/O（コンソール・ファイル・HTTP・DB）を使っています。依存は delegate として引数で渡してください" \
     '\b(Console|File|Directory)\.|HttpClient|DbContext|ILogger'
+  add 7 "ドメインで DI コンテナを使っています。DI は合成ルート（境界の層）だけで使い、ドメインには delegate 型で依存を渡してください" \
+    'IServiceProvider|IServiceCollection|GetRequiredService|GetService<|\[FromServices\]|Microsoft\.Extensions\.DependencyInjection'
   add 6 "ドメインで例外を投げています。ドメインのエラーなら Result で返してください（プログラミングエラーなら UnreachableException）" \
     'throw new [A-Za-z.]*Exception' 'UnreachableException|NotImplementedException'
   add 10 "ドメイン型に setter があります。不変にしてください" \

@@ -24,9 +24,12 @@ dotnet run --project src/OrderTaking.Api
 | `src/OrderTaking.Domain/PlaceOrder/Workflow.cs` | Validate → Price → Acknowledge → CreateEvents のパイプライン | 5, 7 |
 | `src/OrderTaking.Domain/BannedSymbols.txt` | ドメインで使用禁止の API（現在時刻、乱数、I/O など） | 7 |
 | `src/OrderTaking.Api/PlaceOrder/Dtos.cs` | DTO とドメイン型の変換 | 8 |
-| `src/OrderTaking.Api/Program.cs` | 合成ルート（依存の注入）とエンドポイント | 7 |
+| `src/OrderTaking.Api/PlaceOrder/Infrastructure.cs` | インフラの実装（DI に登録するクラス。仮実装） | 7 |
+| `src/OrderTaking.Api/PlaceOrder/PlaceOrderCompositionRoot.cs` | 合成ルート：DI でインフラを解決し、ワークフローの delegate を組み立てて登録 | 7 |
+| `src/OrderTaking.Api/Program.cs` | 登録の呼び出しとエンドポイント | 7 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.cs` | ワークフローのテスト（モックライブラリなし） | — |
-| `tests/OrderTaking.Tests/ArchitectureTests.cs` | ドメインが Web/DB/IO に依存していないかの検査 | 7 |
+| `tests/OrderTaking.Tests/ArchitectureTests.cs` | ドメインが Web/DB/IO/DI に依存していないかの検査 | 7 |
+| `tests/OrderTaking.Tests/CompositionRootTests.cs` | DI の登録が解決できるか、ライフタイムの不整合がないかの検査 | 7 |
 
 ## 書き方の約束
 

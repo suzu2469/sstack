@@ -46,4 +46,4 @@ metadata:
    - 新しく出てきた用語（`docs/glossary.md` への追記案）
    - 仮定したこと・確認したいこと
 
-承認後に実装を頼まれたら、`dmmf-csharp` スキルのルールに従って `Workflow.cs` 相当を実装し、`NotImplementedException` をすべて置き換える。
+承認後に実装を頼まれたら、`dmmf-csharp` スキルのルールに従って `Workflow.cs` 相当を実装し、`NotImplementedException` をすべて置き換える。あわせて、`references/composition-root.md` に従って境界の層に `Add<ワークフロー名>Workflow()` の登録を追加し、インフラの実装（仮実装でもよい）を用意する。

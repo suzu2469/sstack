@@ -31,7 +31,10 @@
 
 ## 7. 純粋なコア
 - [ ] ドメイン層に DB・HTTP・ファイル・`DateTime.Now`・乱数・`Guid.NewGuid`・ロガー・DI コンテナの使用がない
-- [ ] 依存が delegate 型の引数で渡されている
+- [ ] 依存が名前付きの delegate 型の引数で渡されている（`Func<...>` ではない）
+- [ ] ドメイン層に `IServiceProvider`・`IServiceCollection`・`GetRequiredService`・コンストラクタ注入のサービスクラスがない
+- [ ] 合成ルートで、DI から解決したインフラの実装を使ってワークフローの delegate を組み立て、delegate 型で登録している
+- [ ] ワークフローの delegate のライフタイムが、依存の中で最も短いもの以下になっている（Singleton が Scoped を閉じ込めていない）
 - [ ] EF Core の属性などインフラの都合がドメイン型に入っていない
 
 ## 8. DTO

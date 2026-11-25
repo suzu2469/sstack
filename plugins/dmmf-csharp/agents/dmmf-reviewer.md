@@ -43,7 +43,7 @@ tools: ["Read", "Grep", "Glob", "Bash"]
 4. 状態ごとの型：ライフサイクルの状態ごとに型を分ける（`Status` プロパティで切り替えない）。
 5. パイプライン：ワークフローは「入力 → `Result<イベント, エラー>`」の関数。ステップは小さな関数で、Bind や LINQ クエリ構文で合成する。イベントとエラーは union。
 6. エラー：ドメインのエラーで例外を投げない（`UnreachableException` などプログラミングエラーは可）。`NotImplementedException` を残さない。
-7. 純粋なコア：ドメイン層で DB・HTTP・ファイル・`DateTime.Now`/`UtcNow`・乱数・`Guid.NewGuid`・ロガー・DI コンテナ・EF Core の属性を使わない。依存は delegate 型の引数で渡す。
+7. 純粋なコア：ドメイン層で DB・HTTP・ファイル・`DateTime.Now`/`UtcNow`・乱数・`Guid.NewGuid`・ロガー・EF Core の属性を使わない。依存は名前付きの delegate 型（`Func<...>` ではない）の引数で渡す。ドメイン層に `IServiceProvider`・`IServiceCollection`・`GetRequiredService`・コンストラクタ注入のサービスクラスを持ち込まない。合成ルート（境界の層）では、DI から解決したインフラの実装でワークフローの delegate を組み立て、delegate 型で登録する。ワークフローの delegate のライフタイムは依存の中で最も短いもの以下にする（Singleton に Scoped を閉じ込めない）。
 8. DTO：シリアライズには DTO を使い、ドメイン型を API や DB に直接出さない。変換は境界の層に置く。
 9. ユビキタス言語：`Manager`/`Helper`/`Data`/`Info`/`Processor` など技術的な名前をドメインに持ち込まない。`docs/glossary.md` があれば用語と照合する。
 10. 不変性：ドメイン型に setter、公開された `List<T>`、ミュータブルなフィールドを持たせない。
