@@ -1,6 +1,7 @@
 namespace Ordering.Domain.PlaceOrder
 
 open Ordering.Domain.Common
+open SharedKernel
 
 // ルール4: ライフサイクルの状態ごとに別の型にする
 // UnvalidatedOrder → ValidatedOrder → PricedOrder

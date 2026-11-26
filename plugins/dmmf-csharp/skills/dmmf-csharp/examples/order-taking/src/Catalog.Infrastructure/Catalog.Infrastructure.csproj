@@ -2,8 +2,8 @@
 
   <!--
     カタログ コンテキストの Infrastructure 層。
-    保存、読み取り（クエリ）、単純な CRUD、DI の登録、エンドポイントを置く。
-    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+    保存、薄いクエリ、ワークフローの組み立て（DI の登録）、DTO の変換、エンドポイントを置く。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts、SharedKernel だけ。
   -->
 
   <ItemGroup>
@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.csproj" />
     <ProjectReference Include="..\Catalog.Domain\Catalog.Domain.csproj" />
+    <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
   </ItemGroup>
 
 </Project>

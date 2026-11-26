@@ -2,14 +2,16 @@
 
   <!--
     カタログ コンテキストの Infrastructure 層。
-    保存、読み取り（クエリ）、単純な CRUD、組み立て、エンドポイントを置く。
-    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+    保存、薄いクエリ、ワークフローの組み立て、DTO の変換、エンドポイントを置く。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts、SharedKernel だけ。
   -->
 
   <ItemGroup>
     <Compile Include="ProductStore.fs" />
+    <Compile Include="ProductMapping.fs" />
     <Compile Include="ProductQueries.fs" />
-    <Compile Include="ProductCommands.fs" />
+    <Compile Include="ActorResolver.fs" />
+    <Compile Include="CatalogHttpDtos.fs" />
     <Compile Include="CatalogModule.fs" />
   </ItemGroup>
 
@@ -20,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.fsproj" />
     <ProjectReference Include="..\Catalog.Domain\Catalog.Domain.fsproj" />
+    <ProjectReference Include="..\SharedKernel\SharedKernel.fsproj" />
   </ItemGroup>
 
 </Project>

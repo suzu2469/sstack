@@ -1,6 +1,7 @@
 using Catalog.Contracts;
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
+using SharedKernel;
 
 namespace Ordering.Infrastructure.PlaceOrder;
 
@@ -15,12 +16,12 @@ internal sealed class CatalogAdapter(ICatalogQueries catalog)
 {
     // CheckProductCodeExists に合うメソッド
     public bool Exists(ProductCode productCode) =>
-        catalog.FindByCode(productCode.Code) is not null;
+        catalog.FindOrderableByCode(productCode.Code) is not null;
 
     // GetProductPrice に合うメソッド
     // 注文のドメインは「存在確認済みの製品の価格」を要求しているので、ここでの失敗はプログラミングエラー
     public Price GetPrice(ProductCode productCode) =>
-        catalog.FindByCode(productCode.Code) is { } product
+        catalog.FindOrderableByCode(productCode.Code) is { } product
             ? Price.Create("Price", product.UnitPrice).ValueOrThrow()
             : throw new InvalidOperationException($"存在確認済みのはずの製品が見つかりません: {productCode.Code}");
 }

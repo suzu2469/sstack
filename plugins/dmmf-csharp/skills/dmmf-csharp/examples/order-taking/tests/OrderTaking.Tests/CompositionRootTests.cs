@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Catalog.Domain.QuotePrice;
+using Catalog.Domain.RegisterProduct;
 using Catalog.Infrastructure;
 using Ordering.Domain.PlaceOrder;
 using Ordering.Infrastructure;
@@ -10,7 +12,7 @@ namespace OrderTaking.Tests;
 public class CompositionRootTests
 {
     [Fact]
-    public void PlaceOrderWorkflowをDIから解決できる()
+    public void すべてのワークフローをDIから解決できる()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -25,8 +27,8 @@ public class CompositionRootTests
         });
         using var scope = provider.CreateScope();
 
-        var workflow = scope.ServiceProvider.GetRequiredService<PlaceOrderWorkflow>();
-
-        Assert.NotNull(workflow);
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<PlaceOrderWorkflow>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<RegisterProductWorkflow>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<QuotePriceWorkflow>());
     }
 }

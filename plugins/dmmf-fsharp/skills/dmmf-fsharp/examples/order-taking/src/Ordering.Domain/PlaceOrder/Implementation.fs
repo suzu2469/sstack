@@ -2,6 +2,7 @@ module Ordering.Domain.PlaceOrder.Implementation
 
 open FsToolkit.ErrorHandling
 open Ordering.Domain.Common
+open SharedKernel
 
 // ルール5: ワークフローは小さな関数のパイプライン
 // Validate → Price → Acknowledge → CreateEvents

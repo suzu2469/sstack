@@ -17,7 +17,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、TypeScript で
 1. 新しいワークフローは `/dmmf-ts-design <説明>` で型から設計し、内容を確認してから実装を頼む
 2. 実装後やコミット前に `/dmmf-ts-review` でレビューする
 3. コンテキストごとに `src/<ctx>/contracts`・`domain`・`infrastructure` の3つのフォルダーをそろえる（`skills/dmmf-typescript/references/project-structure.md`）
-4. 読み取りや単純な CRUD はワークフローにしない。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-typescript/references/workflow-or-not.md`、`cross-context.md`）
+4. コマンドは原則ワークフロー、クエリもルールがあればワークフローにする（薄いクエリでもポリシーは必ず通す）。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-typescript/references/workflow-or-not.md`、`cross-context.md`）
 5. ルールをコンパイラと lint でも強制したい場合は、`skills/dmmf-typescript/references/project-setup.md` の設定（tsconfig の厳しい設定、ESLint、dependency-cruiser）をプロジェクトに入れる
 
 前提にしている書き方:

@@ -5,6 +5,7 @@ module Ordering.Infrastructure.EventMapping
 open Ordering.Contracts
 open Ordering.Domain.Common
 open Ordering.Domain.PlaceOrder
+open SharedKernel
 
 let private toLineDto (line: PricedOrderLine) : PricedOrderLineDto =
     { PricedOrderLineDto.OrderLineId = OrderLineId.value line.OrderLineId

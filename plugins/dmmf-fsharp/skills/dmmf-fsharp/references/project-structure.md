@@ -1,32 +1,34 @@
 # プロジェクト構成と依存の向き（ルール14）
 
 境界づけられたコンテキストごとに、同じ3層のプロジェクトを作る。
-ワークフローを使うコンテキストも使わないコンテキストも層の役割は同じで、違いは Domain 層が厚いか空かだけにする。
+ワークフローを使うコンテキストも使わないコンテキストも層の役割は同じで、違いは Domain 層の厚さ（ワークフローやポリシーの量）だけにする。
 実物は `examples/order-taking/`。
 
 ## 構成
 
 ```
 src/
+  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO など）
   Ordering.Domain/           注文の純粋な型とワークフロー
-  Ordering.Infrastructure/   注文の I/O、読み取り、CRUD、腐敗防止層、DTO の変換、組み立て、エンドポイント
+  Ordering.Infrastructure/   注文の I/O、薄いクエリ、腐敗防止層、DTO の変換、組み立て、エンドポイント
   Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries）
-  Catalog.Domain/            カタログの業務ルール（まだないので、プレースホルダーの Readme.fs だけ）
-  Catalog.Infrastructure/    カタログの I/O、読み取り、CRUD、組み立て、エンドポイント
+  Catalog.Domain/            カタログの型、ワークフロー（製品の登録、見積もり）、権限・公開範囲のポリシー
+  Catalog.Infrastructure/    カタログの I/O、薄いクエリ、DTO の変換、組み立て、エンドポイント
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 ```
 
 名前は `<コンテキスト名>.<層>` にそろえる。名前空間やモジュールもプロジェクト名から始める（`Ordering.Domain.PlaceOrder.Implementation` など）。
-F# のプロジェクトにはソースファイルが1つ以上必要なので、空の Domain にはプレースホルダーのファイルを1つ置く。
+F# のプロジェクトにはソースファイルが1つ以上必要なので、まだ空の Domain を作るときはプレースホルダーのファイルを1つ置く。
 
 ## 依存の向き
 
 | プロジェクト | 参照してよいもの |
 |---|---|
-| `X.Domain` | なし（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
+| `SharedKernel` | なし |
+| `X.Domain` | `SharedKernel` だけ（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
 | `X.Contracts` | なし |
-| `X.Infrastructure` | 自分の `X.Domain` と `X.Contracts`、他のコンテキストの `Y.Contracts` |
+| `X.Infrastructure` | 自分の `X.Domain` と `X.Contracts`、他のコンテキストの `Y.Contracts`、`SharedKernel` |
 | `Host` | 各コンテキストの `X.Infrastructure` |
 
 - 他のコンテキストの `Domain` や `Infrastructure` は参照しない。必要なものは相手の `Contracts` に公開してもらう。
@@ -36,14 +38,14 @@ F# のプロジェクトにはソースファイルが1つ以上必要なので�
 
 | 置くもの | 層 |
 |---|---|
-| 業務ルール（制約付きの型、状態ごとの型、ワークフロー、ワークフローの依存の関数の型） | Domain |
-| 読み取り（クエリ）、単純な CRUD（ルール11） | Infrastructure |
+| 業務ルール（制約付きの型、状態ごとの型、コマンドとルールのあるクエリのワークフロー、ワークフローの依存の関数の型、権限・公開範囲のポリシー） | Domain |
+| 薄いクエリ（見てよいものを絞り込んで返すだけ。判定はドメインのポリシーで行う）（ルール11） | Infrastructure |
 | DB、外部 API、メール送信などの I/O | Infrastructure |
 | 他のコンテキストへの腐敗防止層（ルール12） | 使う側の Infrastructure |
 | HTTP の入力・出力 DTO と、ドメイン型との変換（ルール8） | Infrastructure |
 | 組み立て（`compose`：依存の部分適用）とエンドポイント（`mapEndpoints`） | Infrastructure の `<Context>Module.fs` |
 | 他のコンテキストに公開する DTO・関数のレコード・イベント | Contracts |
-| 複数のコンテキストで使う、意味が完全に同じ小さな型 | 必要になったら `SharedKernel` プロジェクトを作る（ルール13。最初は使うコンテキストの `Domain/Common` に置く） |
+| 複数のコンテキストで使う、意味が完全に同じ小さな型（`ValidationError` など） | `SharedKernel`（ルール13。最初は使うコンテキストの `Domain/Common` に置き、2つ目のコンテキストで必要になったら移す。Result とその合成は FsToolkit.ErrorHandling を使う） |
 
 Host（`Program.fs`）は各コンテキストの `compose` と `mapEndpoints` を呼ぶだけにし、ロジックや組み立てを直接書かない。
 他のコンテキストを必要とするコンテキストには、相手の `compose` の結果のうち Contracts の形の部分（`catalog.Queries` など）だけを渡す。
@@ -55,7 +57,7 @@ let ordering = OrderingModule.compose catalog.Queries
 
 ## 新しいコンテキストを足すとき
 
-1. `X.Contracts`、`X.Domain`、`X.Infrastructure` の3つを作る（業務ルールがなければ `X.Domain` はプレースホルダーだけ）。
+1. `X.Contracts`、`X.Domain`、`X.Infrastructure` の3つを作る（ワークフローやポリシーがまだなければ `X.Domain` はプレースホルダーだけ）。
 2. `X.Infrastructure` に `XModule.fs`（`compose`、`mapEndpoints`）を作る。`.fsproj` では最後にコンパイルする。
 3. `Host` から `X.Infrastructure` を参照し、`compose` と `mapEndpoints` を呼ぶ。
 4. アーキテクチャテストに `X` の各層を追加する。

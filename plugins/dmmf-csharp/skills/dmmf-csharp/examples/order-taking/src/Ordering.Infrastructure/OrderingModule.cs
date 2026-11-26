@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
 using Ordering.Infrastructure.PlaceOrder;
+using SharedKernel;
 
 namespace Ordering.Infrastructure;
 

@@ -8,7 +8,8 @@ type ProductSummary =
       Name: string
       UnitPrice: decimal }
 
-/// カタログが他のコンテキストに公開する問い合わせ（関数のレコード）
+/// 他のコンテキストに公開する問い合わせ（関数のレコード）
 type CatalogQueries =
-    { FindByCode: string -> ProductSummary option
-      ListAll: unit -> ProductSummary list }
+    {
+      /// 注文できる（公開中の）製品を探す。非公開の製品や存在しない製品は None
+      FindOrderableByCode: string -> ProductSummary option }

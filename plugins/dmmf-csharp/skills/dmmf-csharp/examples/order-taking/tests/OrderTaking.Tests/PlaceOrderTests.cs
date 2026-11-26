@@ -1,5 +1,6 @@
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
+using SharedKernel;
 
 namespace OrderTaking.Tests;
 

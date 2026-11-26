@@ -1,27 +1,27 @@
 using System.Collections.Concurrent;
-using Catalog.Contracts;
 
 namespace Catalog.Infrastructure;
 
-/// <summary>
-/// 保存先（本番では DbContext）。
-/// カタログは単純な CRUD なので、ドメイン型を作らずに保存データをそのまま扱う。
-/// </summary>
-public sealed class ProductStore
+/// <summary>保存形式（本番では DB のテーブル）。ドメイン型ではない</summary>
+internal sealed record ProductRecord(string ProductCode, string Name, decimal UnitPrice, bool IsPublished);
+
+/// <summary>保存先（本番では DbContext）</summary>
+internal sealed class ProductStore
 {
-    private readonly ConcurrentDictionary<string, ProductSummary> products = new(
+    private readonly ConcurrentDictionary<string, ProductRecord> products = new(
         new[]
         {
-            new ProductSummary("W1234", "ウィジェット（小）", 10m),
-            new ProductSummary("W5678", "ウィジェット（大）", 25m),
-            new ProductSummary("G123", "ギズモ", 3.5m),
+            new ProductRecord("W1234", "ウィジェット（小）", 10m, IsPublished: true),
+            new ProductRecord("W5678", "ウィジェット（大）", 25m, IsPublished: true),
+            new ProductRecord("G123", "ギズモ", 3.5m, IsPublished: true),
+            new ProductRecord("G999", "ギズモ（発売前）", 50m, IsPublished: false),
         }.ToDictionary(p => p.ProductCode));
 
-    internal ProductSummary? Find(string productCode) =>
+    public ProductRecord? Find(string productCode) =>
         products.TryGetValue(productCode, out var product) ? product : null;
 
-    internal IReadOnlyList<ProductSummary> All() =>
+    public IReadOnlyList<ProductRecord> All() =>
         products.Values.OrderBy(p => p.ProductCode).ToList();
 
-    internal void Save(ProductSummary product) => products[product.ProductCode] = product;
+    public void Save(ProductRecord product) => products[product.ProductCode] = product;
 }

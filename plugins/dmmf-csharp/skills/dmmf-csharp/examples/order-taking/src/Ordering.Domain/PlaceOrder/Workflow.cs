@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Ordering.Domain.Common;
+using SharedKernel;
 
 namespace Ordering.Domain.PlaceOrder;
 

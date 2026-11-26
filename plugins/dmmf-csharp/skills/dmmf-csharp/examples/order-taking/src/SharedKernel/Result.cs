@@ -1,7 +1,8 @@
 using System.Diagnostics;
 
-namespace Ordering.Domain.Common;
+namespace SharedKernel;
 
+// 共有カーネル（ルール13）: 複数のコンテキストで意味が完全に同じ、小さな型だけを置く。
 // ルール6: ドメインのエラーは例外ではなく Result で返す
 public sealed record Ok<T>(T Value);
 public sealed record Err<E>(E Error);

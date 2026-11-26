@@ -12,14 +12,14 @@ open Catalog.Contracts
 module CatalogAdapter =
 
     let checkProductCodeExists (catalog: CatalogQueries) : CheckProductCodeExists =
-        fun productCode -> catalog.FindByCode(ProductCode.value productCode) |> Option.isSome
+        fun productCode -> catalog.FindOrderableByCode(ProductCode.value productCode) |> Option.isSome
 
     // 注文のドメインは「存在確認済みの製品の価格」を要求しているので、ここでの失敗はプログラミングエラー
     let getProductPrice (catalog: CatalogQueries) : GetProductPrice =
         fun productCode ->
             let code = ProductCode.value productCode
 
-            match catalog.FindByCode code with
+            match catalog.FindOrderableByCode code with
             | Some product ->
                 match Price.create "Price" product.UnitPrice with
                 | Ok price -> price

@@ -1,40 +1,11 @@
 namespace Ordering.Domain.Common
 
 open System
-open System.Text.RegularExpressions
+open SharedKernel
 
 // ルール1: プリミティブを裸で使わず、制約付きの型で包む。
 // - 単一ケースの判別共用体にし、ケースを private にする（外からは create でしか作れない）
 // - 同じ名前のモジュールに create（Result を返す）と value を置く
-
-type ValidationError = { FieldName: string; Message: string }
-
-/// 制約付きの型を作るための共通ヘルパー
-module ConstrainedType =
-
-    let private fail fieldName message =
-        Error { FieldName = fieldName; Message = message }
-
-    let createString fieldName ctor maxLength (input: string) =
-        if String.IsNullOrWhiteSpace input then fail fieldName "必須です"
-        elif input.Length > maxLength then fail fieldName $"{maxLength}文字以内で入力してください"
-        else Ok(ctor input)
-
-    let createLike fieldName ctor (pattern: string) (input: string) =
-        if String.IsNullOrWhiteSpace input then fail fieldName "必須です"
-        elif not (Regex.IsMatch(input, pattern)) then fail fieldName $"形式が正しくありません: '{input}'"
-        else Ok(ctor input)
-
-    let createInt fieldName ctor (minValue: int) (maxValue: int) (input: decimal) =
-        if input <> Decimal.Truncate input then fail fieldName "整数で入力してください"
-        elif input < decimal minValue || input > decimal maxValue then
-            fail fieldName $"{minValue}〜{maxValue}の範囲で入力してください"
-        else Ok(ctor (int input))
-
-    let createDecimal fieldName ctor (minValue: decimal) (maxValue: decimal) (input: decimal) =
-        if input < minValue || input > maxValue then
-            fail fieldName $"{minValue}〜{maxValue}の範囲で入力してください"
-        else Ok(ctor input)
 
 /// 最大50文字の空でない文字列
 type String50 = private String50 of string

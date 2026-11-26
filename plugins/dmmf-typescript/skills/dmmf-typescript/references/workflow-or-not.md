@@ -1,67 +1,127 @@
-# ワークフローにするか、しないか
+# ワークフローにするか、しないか（ルール11）
 
-DMMF の型とパイプラインは、守るべきルールや状態の変化がある処理を安全に書くための道具。
-何もない処理に当てはめると、型と変換コードが増えるだけになる。実物は `examples/order-taking/src/catalog/infrastructure/`。
+判断は「その処理にどれだけ業務ルールがあるか」で決める。**コマンドかクエリかは出発点（初期値）であって、結論ではない。**
+このページのコード例は、お手本の `src/lib/result.ts`（`ok`、`err`、`mapError`、`traverse`）を使い、お手本と同じく `if (!x.ok) return x;` で早期リターンする書き方にしている。
+※ 同梱のお手本（`examples/order-taking/`）のカタログは、まだこのルールに合わせて更新していない（製品の登録が CRUD のまま）。新しいコードはこのページに従う。
 
-## 判断基準
+## 判断のしかた
 
-| 処理の種類 | 例 | 作り方 |
+| 処理 | 例 | 作り方 |
 |---|---|---|
-| 状態を変える処理で、検証・業務ルール・状態の遷移・イベントの発行のどれかがある | 注文を受け付ける、キャンセルする、会員ランクを上げる | **ワークフロー**（制約付きの型、状態ごとの型、Result、イベント） |
-| 読み取り（クエリ） | 製品一覧、顧客の詳細、注文履歴 | **infrastructure 層のクエリの関数**。保存データ（DB や読み取り用のモデル）から直接 DTO を作って返す。ドメイン型を経由しない |
-| 単純な CRUD | マスタの登録・更新・削除 | **infrastructure 層で、入力 DTO の検証（zod でよい）+ 保存**。制約付きの型や状態ごとの型は作らない |
+| コマンド（状態を変える） | 登録、変更、削除、承認、キャンセル | **ワークフロー**（原則）。ルールが少なければステップの少ない小さなワークフローでよい |
+| ルールのあるクエリ | 見積もり、料金計算、資格の判定、制約のある検索条件 | **ワークフロー**。出力はイベントではなく読み取りの結果 |
+| 見てよいものを絞り込んで返すだけのクエリ | 製品一覧、製品の詳細 | **薄いクエリ**。保存データから直接 DTO を返す。ただし権限・公開範囲はドメインのポリシーを必ず通す |
 
-迷ったら「この処理には、破ると困るルールがあるか」「処理の結果、他に知らせるべきこと（イベント）が起きるか」を考える。どちらもなければワークフローにしない。
+### コマンドが原則ワークフローになる理由
 
-## 読み取り（クエリ）
+業務のコマンドで「入力をそのまま保存するだけ」のものは、ほとんどない。例えばユーザーの追加や削除でも、次のようなルールがある。
 
-```ts
-// src/catalog/infrastructure/product-queries.ts
-// 業務ルールも状態の変化もないので、ワークフローにせず保存データから直接返す
-export const findByCode =
-  (store: ProductStore) =>
-  (productCode: string): ProductSummary | undefined =>
-    store.find(productCode);
+| 実際にあるもの | DMMF の部品 |
+|---|---|
+| 権限の確認（管理者だけ、所有者だけ、この状態のときだけ） | 操作している人（`actor`）をコマンドに含め、ワークフローの最初のステップで判定する |
+| 周辺のデータから見て実行してよいか（未完了の注文がある顧客は削除できない、など） | 依存（関数の型）で周辺の状態を受け取り、検証のステップで判定する |
+| 実行後のフック処理（通知、検索インデックスの更新など） | ワークフローの中で直接呼ばず、イベント（`{ kind: "ProductRegistered" }` など）を返し、受け取る側が処理する |
 
-export const listAll = (store: ProductStore) => (): readonly ProductSummary[] => store.all();
-```
-
-- 画面のために複数のコンテキストの情報を合わせたいときは、画面用の BFF やクエリ専用の層で、各コンテキストの contracts のクエリ結果を組み合わせる。ドメインのワークフロー同士をつながない。
-- 本番で DB を使うなら、Kysely、Drizzle、Prisma などで DTO の形に直接読み込んでよい。
-
-## 単純な CRUD
+ワークフローにしないのは、本当にルールが何もない場合だけ。
 
 ```ts
-// src/catalog/infrastructure/product-commands.ts
-export const UpsertProductRequest = z.object({
-  productCode: z.string().trim().min(1, "productCode は必須です"),
-  name: z.string().trim().min(1, "name は必須です"),
-  unitPrice: z.number().min(0, "unitPrice は0以上にしてください"),
-});
+// 例: 以前は「検証して保存するだけ」の CRUD だった製品登録をワークフローにする
+type RegisterProductCommand = { readonly actor: Actor; readonly product: UnvalidatedProduct };
 
-export const upsert =
-  (store: ProductStore) =>
-  (body: unknown): Result<undefined, readonly string[]> => {
-    const request = UpsertProductRequest.safeParse(body);
-    if (!request.success) return err(request.error.issues.map((issue) => issue.message));
-    store.save(request.data);
-    return ok(undefined);
+type RegisterProductError =
+  | { readonly kind: "NotAuthorized"; readonly reason: string }
+  | { readonly kind: "Validation"; readonly error: ValidationError }
+  | { readonly kind: "DuplicateProductCode"; readonly productCode: string };
+
+export const registerProduct =
+  (productCodeExists: ProductCodeExists): RegisterProductWorkflow =>
+  (command) => {
+    const authorized = authorize(command.actor);                     // 業務上の権限
+    if (!authorized.ok) return authorized;
+    const product = mapError(toValidationError)(validateProduct(command.product));
+    if (!product.ok) return product;
+    const unique = ensureUnique(productCodeExists, product.value);   // 周辺のデータから見た判定
+    if (!unique.ok) return unique;
+    return ok({ kind: "ProductRegistered", product: product.value } as const);   // イベント。保存は外で行う
   };
 ```
 
-CRUD の入力チェックは zod に書いてよい。業務ルールがないので、ドメインの制約付きの型を作るまでもない。
-ワークフローに格上げしたら、業務ルールは zod からドメインの制約付きの型に移し、zod には形の確認だけを残す（ルール8）。
+### クエリでもワークフローにする条件
+
+次のどれかがあれば、クエリでもワークフローにする。「クエリだからワークフローにしない」という判断はしない。
+- 入力の検証が必要（検索条件の組み合わせの制約、件数の上限など）
+- 業務上の計算や判定がある（見積もり、料金計算、割引、資格や与信の判定など）
+- 失敗のしかたが複数あり、呼び出し側に区別して返したい（検証エラー、見つからない、権限がない、など）
+- 複数のステップを順に行う
+
+クエリのワークフローの形は、コマンドとほぼ同じ。違いは、出力がイベントではなく読み取りの結果であることと、状態を変えないこと。
+
+```ts
+// 例: クエリだが、検証・可視性・割引のルールがあるのでワークフローにする
+type QuotePriceQuery = { readonly actor: Actor; readonly lines: readonly UnvalidatedQuoteLine[] };
+
+type QuotePriceError =
+  | { readonly kind: "Validation"; readonly error: ValidationError }
+  | { readonly kind: "ProductNotFound"; readonly productCode: string };
+
+type FindProduct = (code: CatalogProductCode) => Product | undefined;   // 依存（読み込み）
+type QuotePriceWorkflow = (query: QuotePriceQuery) => Result<PriceQuote, QuotePriceError>;
+
+export const quotePrice =
+  (findProduct: FindProduct): QuotePriceWorkflow =>
+  (query) => {
+    const notEmpty = ensureNotEmpty(query.lines);
+    if (!notEmpty.ok) return notEmpty;
+    const lines = traverse(query.lines, (line) => priceLine(findProduct, query.actor, line));
+    if (!lines.ok) return lines;
+    return ok(createQuote(lines.value));   // 小計が 1000 以上なら 5% 引き
+  };
+```
+
+### 薄いクエリ
+
+「見てよいものを絞り込んで返すだけ」のクエリは、状態の遷移も計算もないので、ワークフローの仕組み（状態ごとの型、Result のパイプライン）はあまり役に立たない。保存データから直接 DTO を返してよい。
+ただし**ルールがないわけではない**。権限による絞り込み、公開・非公開、テナントの分離、個人情報のマスクなどは、ほとんどの読み取りにある。
+
+- 「誰が何を見てよいか」はドメインの純粋関数（ポリシー）として書き、テストする。
+- 薄いクエリはそのポリシーを使って絞り込む。
+- 画面向けのクエリは操作している人（`actor`）を必ず受け取り、ポリシーを通さずにデータを返す入口を作らない。
+
+```ts
+// domain: ポリシーはドメインの純粋関数
+export const canView = (actor: Actor, visibility: ProductVisibility): boolean => ...;
+
+// infrastructure: 薄いクエリでもポリシーは必ず通す
+export const listFor =
+  (store: ProductStore) =>
+  (actor: Actor): readonly ProductListItemDto[] =>
+    store.all().filter((record) => canView(actor, toVisibility(record))).map(toListItem);
+```
+
+- 画面のために複数のコンテキストの情報を合わせたいときは、画面用の BFF やクエリ専用の層で、各コンテキストの contracts のクエリ結果を組み合わせる。ドメインのワークフロー同士をつながない。
+- 本番で DB を使うなら、Kysely、Drizzle、Prisma などで DTO の形に直接読み込んでよい。ポリシーの条件を SQL の条件に変える場合も、条件の定義はドメインのポリシーに置き、テストで両者が一致することを確かめる。
+
+## 権限の置き場所
+
+| 権限の種類 | 例 | 置き場所 |
+|---|---|---|
+| 粗い権限 | 「ログインしていればこの API を呼べる」「管理者ロールだけが管理画面の API を呼べる」 | 入口（エンドポイントの認可） |
+| 業務上の権限 | 「カタログ管理者だけが製品を登録できる」「所有者だけがキャンセルできる」「発送前だけ変更できる」 | ワークフローやポリシー。操作している人をコマンドやクエリの入力に含める |
 
 ## 格上げの合図
 
-最初は単純な CRUD でも、次のような変化が出てきたらワークフローに格上げする。
-- 「在庫がないと登録できない」のような業務ルールが入ってきた
-- 状態（下書き → 公開 → 終了 など）によって、できる操作が変わるようになった
+薄く作ったクエリ（や、ルールが何もなかったコマンド）に次のような変化が出てきたら、ワークフローに格上げする。
+- 入力の検証や、業務上の計算・判定が入ってきた
+- 状態（下書き → 公開 → 終了 など）によって、できる操作や見えるものが変わるようになった
 - 処理の結果を他のコンテキストに知らせる必要が出てきた（イベント）
 - `if` による条件分岐が増え、どの組み合わせが正しいのか分かりにくくなった
 
-## コンテキスト全体で見た場合
+## よくある誤解
 
-DMMF の書き方に力を入れるのは、競争力の源になるコアドメイン。補助的な領域や汎用的な領域は、もっと簡単な作りでよい。
-同じシステムの中に、ワークフローで作るコンテキスト（例：注文）と、クエリと CRUD だけのコンテキスト（例：カタログ）が混ざっていてよい。
-ただしフォルダー構成（contracts / domain / infrastructure）はどちらも同じにし、違いは domain 層が厚いか空かだけにする（`references/project-structure.md`）。格上げするときは、空の domain にワークフローを足すだけで済む。
+| 誤解 | 正しくは |
+|---|---|
+| クエリはワークフローにしない | クエリでもルールがあればワークフローにする（見積もりなど） |
+| コマンドは大きなワークフローにしなければならない | ルールが少なければ、ステップの少ない小さなワークフローでよい |
+| 薄いクエリにはルールがない | 権限・公開範囲などのルールは、薄いクエリでもドメインのポリシーで必ず判定する |
+| 権限の確認は入口でやればよい | 業務上の権限はドメインのルール。ワークフローやポリシーで判定する |
+| 実行後のフック処理はワークフローの最後で呼べばよい | イベントを返し、受け取る側で処理する |

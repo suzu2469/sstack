@@ -1,7 +1,8 @@
 # OrderTaking（F#）— 『Domain Modeling Made Functional』の注文ワークフローのお手本
 
 本の第2部・第3部にある「注文を受け付ける（PlaceOrder）」ワークフローを、本の流儀のまま F# で書いたものです。
-注文（ワークフローで作るコアドメイン）とカタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、どちらも同じ3層構成にしています。
+注文とカタログの2つのコンテキストがあり、どちらも同じ3層構成にしています。
+注文は本のワークフロー、カタログは「製品の登録（コマンドのワークフロー）」「見積もり（クエリのワークフロー）」「製品一覧（ポリシーを通す薄いクエリ）」の3種類を示しています（ルール11）。
 Result の合成には FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` を使っています。
 コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
@@ -14,12 +15,13 @@ dotnet run --project src/Host
 
 ```
 src/
+  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
   Ordering.Domain/           注文の純粋な型とワークフロー（業務ルールはここだけ）
   Ordering.Infrastructure/   外部サービス、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
-  Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries）
-  Catalog.Domain/            カタログの業務ルールはまだないので空（ワークフローに格上げするときに使う）
-  Catalog.Infrastructure/    保存、読み取り、単純な CRUD、組み立て、エンドポイント
+  Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
+  Catalog.Domain/            カタログの型、ワークフロー（RegisterProduct、QuotePrice）、権限・公開範囲のポリシー
+  Catalog.Infrastructure/    保存、薄いクエリ、DTO の変換、組み立て、エンドポイント
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 tests/
   OrderTaking.Tests/         ワークフローのテスト、依存の向きのテスト
@@ -29,17 +31,18 @@ tests/
 
 | プロジェクト | 参照してよいもの |
 |---|---|
-| `X.Domain` | なし（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
+| `SharedKernel` | なし |
+| `X.Domain` | `SharedKernel` だけ（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
 | `X.Contracts` | なし |
-| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts` |
+| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts`、`SharedKernel` |
 | `Host` | 各コンテキストの `Infrastructure` |
 
-どのコンテキストも層の役割は同じで、違いは Domain 層が厚いか空かだけです。
+どのコンテキストも層の役割は同じで、違いは Domain 層の厚さ（ワークフローやポリシーの量）だけです。
 
 | 置くもの | 層 |
 |---|---|
-| 業務ルール（制約付きの型、状態ごとの型、ワークフロー） | Domain |
-| 読み取り（クエリ）、単純な CRUD | Infrastructure |
+| 業務ルール（制約付きの型、状態ごとの型、コマンドとルールのあるクエリのワークフロー、権限・公開範囲のポリシー） | Domain |
+| 薄いクエリ（見てよいものを絞り込んで返すだけ。判定はドメインのポリシーで） | Infrastructure |
 | DB、外部 API、メール送信などの I/O | Infrastructure |
 | 他のコンテキストへの腐敗防止層 | 使う側の Infrastructure |
 | DTO とドメイン型の変換 | Infrastructure |
@@ -61,9 +64,15 @@ tests/
 | `src/Ordering.Infrastructure/ExternalServices.fs` | 外部サービスの仮実装（住所確認、メール送信） | 7 |
 | `src/Ordering.Infrastructure/OrderFormDto.fs`、`EventMapping.fs` | HTTP の入力 DTO と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
 | `src/Catalog.Contracts/CatalogQueries.fs` | カタログの公開契約（`ProductSummary`、`CatalogQueries`） | 12 |
-| `src/Catalog.Infrastructure/` | 読み取り（`ProductQueries`）と単純な CRUD（`ProductCommands`）、`CatalogModule` | 11 |
+| `src/SharedKernel/Validation.fs` | `ValidationError` と、制約付きの型を作るヘルパー | 1, 13 |
+| `src/Catalog.Domain/Common/ProductAccessPolicy.fs` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
+| `src/Catalog.Domain/RegisterProduct/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
+| `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
+| `src/Catalog.Infrastructure/ProductQueries.fs` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ。ただしポリシーは必ず通す | 11 |
+| `src/Catalog.Infrastructure/CatalogModule.fs` | カタログの入口（`compose`、`mapEndpoints`）。登録したイベントを受けて保存する | 7, 14 |
 | `src/Host/Program.fs` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
+| `tests/OrderTaking.Tests/CatalogTests.fs` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/OrderTaking.Tests/ArchitectureTests.fs` | 依存の向きの検査 | 7, 12, 14 |
 
 ## 書き方の約束

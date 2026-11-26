@@ -1,13 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    カタログの業務ルールはまだないので、このプロジェクトは空にしてある（ルール11）。
-    「在庫がないと登録できない」のようなルールが入ってワークフローに格上げするときに、
-    Ordering.Domain と同じ形で型とワークフローをここに足す。外側の構成は変わらない。
+    カタログ コンテキストのドメイン層: 純粋なロジックだけ。Web や DB のパッケージは参照しない。
+    - RegisterProduct: 製品の登録（コマンドのワークフロー。権限の確認、重複の確認、イベント）
+    - QuotePrice:      見積もり（クエリだが、検証・可視性・割引のルールがあるのでワークフロー）
+    - ProductAccessPolicy: 誰が何を見てよいか、誰が何をしてよいか（薄いクエリからも必ず使う）
   -->
 
   <ItemGroup>
-    <Compile Include="Readme.fs" />
+    <Compile Include="Common/CatalogTypes.fs" />
+    <Compile Include="Common/ProductAccessPolicy.fs" />
+    <Compile Include="RegisterProduct/PublicTypes.fs" />
+    <Compile Include="RegisterProduct/Implementation.fs" />
+    <Compile Include="QuotePrice/PublicTypes.fs" />
+    <Compile Include="QuotePrice/Implementation.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharedKernel\SharedKernel.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FsToolkit.ErrorHandling" Version="4.18.0" />
   </ItemGroup>
 
 </Project>

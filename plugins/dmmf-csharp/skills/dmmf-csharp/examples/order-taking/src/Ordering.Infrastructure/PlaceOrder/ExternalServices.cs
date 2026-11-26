@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
+using SharedKernel;
 
 namespace Ordering.Infrastructure.PlaceOrder;
 

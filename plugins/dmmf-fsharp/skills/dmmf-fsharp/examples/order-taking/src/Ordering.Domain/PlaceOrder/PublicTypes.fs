@@ -1,6 +1,7 @@
 namespace Ordering.Domain.PlaceOrder
 
 open Ordering.Domain.Common
+open SharedKernel
 
 // =====================================================================
 // 「注文を受け付ける」ワークフローの公開型

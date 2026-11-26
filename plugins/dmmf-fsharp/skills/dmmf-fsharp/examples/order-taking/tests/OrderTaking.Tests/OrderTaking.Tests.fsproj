@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <Compile Include="PlaceOrderTests.fs" />
+    <Compile Include="CatalogTests.fs" />
     <Compile Include="ArchitectureTests.fs" />
   </ItemGroup>
 
@@ -17,10 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\SharedKernel\SharedKernel.fsproj" />
     <ProjectReference Include="..\..\src\Ordering.Contracts\Ordering.Contracts.fsproj" />
     <ProjectReference Include="..\..\src\Ordering.Domain\Ordering.Domain.fsproj" />
     <ProjectReference Include="..\..\src\Ordering.Infrastructure\Ordering.Infrastructure.fsproj" />
     <ProjectReference Include="..\..\src\Catalog.Contracts\Catalog.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Domain\Catalog.Domain.fsproj" />
     <ProjectReference Include="..\..\src\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
   </ItemGroup>
 

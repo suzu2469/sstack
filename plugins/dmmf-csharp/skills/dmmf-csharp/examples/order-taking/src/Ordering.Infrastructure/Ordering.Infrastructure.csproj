@@ -3,7 +3,7 @@
   <!--
     注文コンテキストの Infrastructure 層。
     外部サービス、他のコンテキストへの腐敗防止層、DTO の変換、DI の登録（合成ルート）、エンドポイントを置く。
-    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts、SharedKernel だけ。
   -->
 
   <ItemGroup>
@@ -14,6 +14,7 @@
     <ProjectReference Include="..\Ordering.Domain\Ordering.Domain.csproj" />
     <ProjectReference Include="..\Ordering.Contracts\Ordering.Contracts.csproj" />
     <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.csproj" />
+    <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
   </ItemGroup>
 
 </Project>

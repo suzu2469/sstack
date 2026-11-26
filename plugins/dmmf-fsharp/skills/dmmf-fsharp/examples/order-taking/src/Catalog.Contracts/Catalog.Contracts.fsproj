@@ -4,6 +4,7 @@
 
   <ItemGroup>
     <Compile Include="CatalogQueries.fs" />
+    <Compile Include="CatalogEvents.fs" />
   </ItemGroup>
 
 </Project>
