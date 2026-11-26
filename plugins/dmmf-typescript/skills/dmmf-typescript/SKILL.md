@@ -1,0 +1,133 @@
+---
+name: dmmf-typescript
+description: >
+  This skill should be used whenever TypeScript domain logic is designed, written, changed or reviewed:
+  domain types, constrained types, workflows, validation, or business rules in a TypeScript / Node.js project.
+  Trigger phrases include "ドメインモデル", "制約付きの型", "ワークフローを実装", "業務ロジック",
+  "バリデーション", "DDD", "Domain Modeling Made Functional", "DMMF", "implement the workflow",
+  "add a domain type". It enforces the Domain Modeling Made Functional style in TypeScript: branded types,
+  discriminated unions with exhaustive switches, a small Result type, a pure core and DTO boundaries.
+metadata:
+  version: "0.1.0"
+---
+
+# TypeScript 関数型ドメインモデリング（DMMF 流）
+
+Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
+
+同梱資料（このスキルのディレクトリからの相対パス）:
+- `examples/order-taking/` — 本の注文ワークフローを TypeScript で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/ordering/domain/place-order/public-types.ts`、`internal-types.ts`、`implementation.ts`、`src/ordering/domain/common/simple-types.ts`、`src/lib/result.ts` を読む
+- `references/typescript-tips.md` — TypeScript でつまずきやすい点（ブランド型、Result の合成、網羅性の検査、readonly、金額の number）
+- `references/checklist.md` — レビューチェックリスト
+- `references/project-structure.md` — フォルダー構成（コンテキストごとの contracts / domain / infrastructure）と依存の向き
+- `references/project-setup.md` — tsconfig・ESLint・dependency-cruiser の設定
+- `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
+- `references/cross-context.md` — ワークフローやコンテキストをまたぐ依存の扱い方
+
+## 作業手順（必須）
+
+1. **ワークフローにすべきかを判断する。** 読み取り（クエリ）や単純な CRUD ならワークフローにせず、ルール11に従って簡単に作る。
+2. **型だけを先に書く。** ワークフローの入力・状態・出力イベント・エラー・依存（I/O）、各ステップの関数の型を定義する。実装はまだ書かない。新しいワークフローなら `/dmmf-ts-design` の手順に従う。
+3. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。
+4. 承認後に実装する。
+5. 型チェック・lint・依存の向きの検査・テストを実行し（お手本では `npm run check`）、`references/checklist.md` で自己点検して、違反を直してから報告する。大きな変更では `dmmf-ts-reviewer` エージェントにレビューさせる。
+
+## ルール
+
+### 1. プリミティブを裸で使わない（制約付きの単純型）
+- ドメインで `string` / `number` を裸で使わない。`EmailAddress`、`OrderId`、`UnitQuantity` などの型で包む。
+- 制約付きの単純型は **ブランド型** にする：`type EmailAddress = Brand<string, "EmailAddress">`（`Brand` はお手本の `src/lib/brand.ts`）。ただの `string` を渡すとコンパイルエラーになる。
+- 型と同じ名前の定数（コンパニオン）に `create`（`Result<型, ValidationError>` を返す）と `value` を置き、`as const` を付ける。外からは `create` でしか作れないようにする。
+- ブランド型へのキャスト（`as`）は、**`simple-types.ts` という名前のファイルの `create` の中だけ** で行う。他の場所での `as` は lint でエラーにする（`as const` は可）。ワークフロー専用の制約付きの型も、そのワークフローのフォルダーの `simple-types.ts` に置く。
+- 例外：外部から来たままの値を表す `Unvalidated*` 型と DTO だけはプリミティブを使ってよい。
+- 検証済みの部品だけでできている複合型（`CustomerInfo`、`Address` など）は普通のオブジェクト型でよい。
+- 制約のない「意味を区別するための包み」（`HtmlString`、`CheckedAddress` など）は、`{ readonly kind: "HtmlString"; readonly html: string }` のようなタグ付きのオブジェクトにする（キャストを使わない）。
+
+### 2. 選択肢は判別共用体で表す
+- 「AまたはB」は `kind` で区別するユニオン型（判別共用体）で表す。boolean フラグ、省略可能なフィールドの組み合わせ、種別コードの文字列で表さない。
+- 値を持たない選択肢だけなら、文字列リテラルのユニオン（`"Sent" | "NotSent"`）でよい。
+- ユニオン型への `switch` には **`default` を書かず**、ケースを列挙する。ケースを追加したときに型チェック（`noImplicitReturns`）と lint（`switch-exhaustiveness-check`）が漏れを指摘できなくなるため。
+- `string` や `number` への `switch` では `default` を書く。
+- `if (x.kind === "A") ... else ...` で2つ以上のケースを `else` にまとめない。ケースが増えたときに黙って `else` に入るため。
+
+### 3. 不正な状態を表現不可能にする
+- 業務ルール（「メールか住所の少なくとも一方は必須」など）は、検証コードより先に型で表現できないか検討する。
+- 空であってはならない配列は `readonly [T, ...T[]]` のような型にする。
+- ドメインで `!`（non-null の断言）を使わない。`undefined` になりうる場合は型で扱う。
+
+### 4. ライフサイクルの状態ごとに別の型にする
+- `Order` に `status` フィールドを持たせるのではなく、`UnvalidatedOrder` → `ValidatedOrder` → `PricedOrder` のように状態ごとに型を分ける。
+- 状態遷移は「前の状態の型 → 次の状態の型」の関数にする。途中の状態の型は `internal-types.ts` に置き、ワークフローの `index.ts` からは公開しない。
+
+### 5. ワークフローは関数のパイプライン
+- ワークフローは関数の型として定義する：`type PlaceOrderWorkflow = (order: UnvalidatedOrder) => Promise<Result<readonly PlaceOrderEvent[], PlaceOrderError>>`
+- 各ステップも関数の型（`type ValidateOrder = ...`）として先に宣言し、実装は `const validateOrder: ValidateOrder = (...) => ...` の形で型に合わせる。
+- 依存は先に受け取り、データを受け取る関数を返す（カリー化）：`(checkProductCodeExists, checkAddressExists) => (order) => ...`。ワークフロー全体は依存の一覧（`PlaceOrderDependencies`）を受け取ってワークフローを返す。
+- Result の合成は「失敗なら早期リターン」で書く：`const x = X.create(...); if (!x.ok) return x;`。配列は `traverse`、エラーの型の変換は `mapError` を使う（お手本の `src/lib/result.ts`）。
+- 出力イベントやエラーも判別共用体にする。ステップごとのエラー型は、ワークフローのエラー型（`{ kind: "Validation"; error }` など）に包んで返す。
+
+### 6. エラーは Result で返す
+- ドメインのエラー（検証失敗、業務ルール違反）は例外にせず `Result` を返す。ドメインで `throw`、`try`/`catch`、`Promise.reject` を使わない（lint で検査）。
+- `Promise` が reject するのはインフラの障害だけにする。
+- 例外は、インフラ障害と回復不能なプログラミングエラーだけに使い、Infrastructure 層で投げる。
+
+### 7. 副作用は端に寄せる（純粋なコア）
+- ドメイン層は純粋関数だけにする。DB、HTTP（`fetch`）、ファイル、`console`、現在時刻（`Date.now()`、`new Date()`）、乱数（`Math.random()`）、`crypto.randomUUID()`、環境変数（`process.env`）をドメインから直接使わない。
+- ドメインは npm パッケージや Node の組み込みモジュールを import しない。使ってよいのは自分の domain と `src/lib`（Result、Brand などの純粋なライブラリ）だけ。
+- 依存は関数の型で定義して引数で受け取る（`CheckProductCodeExists`、`GetProductPrice` など）。Infrastructure 層の合成ルート（`<context>-module.ts` の `compose`）で渡す。ドメインにクラス、DI コンテナ、デコレーターを持ち込まない。
+- I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
+
+### 8. 境界では DTO を使う
+- API・DB・メッセージのシリアライズにはドメイン型を使わず DTO を使う。DTO はプリミティブ・配列・`null` だけを持つ（ブランド型や判別共用体をそのまま JSON に出さない）。
+- 外から来た `unknown` は、Infrastructure 層で zod などを使って DTO の**形**（オブジェクトか、文字列か、数値か）だけを確かめる。文字数・形式・範囲などの業務ルールは zod に書かず、ドメインの制約付きの型で検証する。
+- DTO → 未検証のドメイン型は常に成功する変換、未検証 → ドメイン型は検証付きの変換（`Result` を返す）、ドメイン型 → DTO は常に成功する変換にする。変換コードは Infrastructure 層に置く。
+
+### 9. ユビキタス言語
+- 型名・関数名・イベント名はドメインエキスパートの用語に合わせる。`Manager`、`Helper`、`Data`、`Info`、`Processor`、`Service` など技術的な名前をドメインに持ち込まない。
+- 新しい用語が出たら `docs/glossary.md` への追記を提案する。
+
+### 10. 不変性と関数中心
+- ドメインのフィールドはすべて `readonly`、配列は `readonly T[]` にする。
+- ドメインで `let`、ループ文（`for`、`while`）、配列やオブジェクトの書き換え（`push`、`splice`、代入）を使わない。`map` / `filter` / `reduce` とスプレッド構文で新しい値を作る（lint で検査）。
+- ドメインはクラスや継承ではなく、型・判別共用体・関数で書く。型は `interface` ではなく `type` で書く。
+
+### 11. ワークフローにするかどうか
+- ワークフローにするのは、状態を変える処理で、検証・業務ルール・状態の遷移・イベントの発行のどれかがあるものだけ。
+- 読み取り（クエリ）はワークフローにせず、保存データから直接 DTO を作って返す。ドメイン型を経由しない。
+- 単純な CRUD は、入力 DTO の検証（zod でよい）と保存だけで作る。制約付きの型や状態ごとの型は作らない。
+- 業務ルールが入ってきた、状態によってできる操作が変わるようになった、イベントが必要になった、という時点でワークフローに格上げする。
+- コアドメインはワークフローで、補助的な領域はクエリと CRUD で、と混在してよい。
+- 詳細は `references/workflow-or-not.md`。
+
+### 12. ワークフローやコンテキストをまたぐ依存
+- ワークフローから別のワークフローを呼ばない。別のワークフローの `internal-types.ts` や `implementation.ts` を import しない。共通の処理は `common` の純粋関数に、共通の型は `common` に切り出す。
+- 別のコンテキストの内部（domain、infrastructure、テーブル）を直接使わない。import してよいのは相手の contracts だけ。
+- 別のコンテキストのものが必要なら、使う側が必要なものだけを自分の言葉で関数の型として宣言し、自分の Infrastructure 層の腐敗防止層（アダプター）で相手の contracts につなぐ。
+- 処理の結果を別のコンテキストに知らせるときは、呼び出しではなくイベントを使う。
+- コンテキストごとに似た型ができるのは意図的な重複。共有するのは本当に意味が同じ小さな型だけにする（共有カーネル）。
+- 詳細は `references/cross-context.md`。
+
+### 13. 共通化の運用（common を肥大化させない）
+- 共通化は2回目から。型や関数は最初は使うワークフローのフォルダーの中に置き、2つ目のワークフローで本当に必要になってから `common` に移す。「いずれ使いそう」で先に移さない。
+- `common` の中は、ドメインの概念の名前（`addressing.ts`、`pricing.ts`、`customer-identity.ts` など）でファイルを分ける。`utils`、`helpers`、`misc`、`extensions` のような何でも入る名前は付けない。
+- 制約付きの型は寄せてよいが、処理（関数）の共通化は慎重にする。ワークフローごとに要件が分かれ始めたら、無理に共通化せずそれぞれのワークフローに戻す。
+- 1つのワークフローでしか使われなくなったものは、そのワークフローに戻す。
+- `common` のファイルが大きくなった（目安 300 行）ら、概念ごとの分割を提案する。特定の概念ばかり増え続けるなら、その概念を別のコンテキストに切り出すことを提案する。
+- `common` は個々のワークフローを import しない。
+- 詳細は `references/cross-context.md` の「common を肥大化させない」。
+
+### 14. フォルダー構成と依存の向き
+- 境界づけられたコンテキストごとに `src/<context>/contracts`、`src/<context>/domain`、`src/<context>/infrastructure` の3つのフォルダーを作り、`src/host` は各コンテキストの入口を呼ぶだけにする。
+- どのコンテキストも層の役割は同じにする。業務ルールは domain、読み取り・CRUD・I/O・腐敗防止層・DTO の変換・組み立て・エンドポイントは infrastructure、他のコンテキストへの公開は contracts。ワークフローを使わないコンテキストは domain が空なだけで、構成は変えない。
+- 依存の向き：domain と contracts は自分自身と `src/lib` 以外に依存しない。infrastructure は自分の domain と contracts、他のコンテキストの contracts、npm パッケージだけに依存する。host は各コンテキストの infrastructure だけに依存する。
+- 依存の向きは dependency-cruiser で検査し、テスト（`tests/architecture.test.ts`）からも実行する。フォルダー名の規則に沿っていれば、新しいコンテキストも自動で検査の対象になる。
+- コンテキストが大きくなったら、npm workspaces でコンテキストや層ごとのパッケージに分けてもよい。その場合も名前と依存の向きは同じにそろえる。
+- 詳細は `references/project-structure.md`。
+
+## プロジェクト設定
+
+tsconfig の厳しい設定、ESLint のルール、dependency-cruiser の設定が未導入なら、`references/project-setup.md` の内容の追加を提案する。
+
+## 編集時の簡易チェック
+
+このプラグインは `.ts` / `.tsx` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への `switch` の `default` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。プロジェクトに ESLint の設定があれば、そちらの結果を優先する。

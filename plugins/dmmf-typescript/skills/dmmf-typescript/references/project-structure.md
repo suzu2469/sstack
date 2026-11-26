@@ -1,0 +1,85 @@
+# フォルダー構成と依存の向き（ルール14）
+
+境界づけられたコンテキストごとに、同じ3層のフォルダーを作る。
+ワークフローを使うコンテキストも使わないコンテキストも層の役割は同じで、違いは domain 層が厚いか空かだけにする。
+実物は `examples/order-taking/`。
+
+## 構成
+
+```
+src/
+  lib/                        純粋なライブラリ（Result、Brand）。業務の概念は置かない
+  ordering/
+    contracts/                注文が外に公開する契約（イベントの DTO など）
+    domain/
+      common/                 複数のワークフローで使う型（simple-types.ts、compound-types.ts）
+      place-order/            ワークフロー（public-types.ts、internal-types.ts、implementation.ts、index.ts）
+    infrastructure/           注文の I/O、読み取り、CRUD、腐敗防止層、DTO の変換、組み立て、エンドポイント
+      ordering-module.ts      注文コンテキストの入口（compose、mapEndpoints）
+      place-order/            ワークフローごとのインフラ（腐敗防止層、DTO、外部サービス）
+  catalog/
+    contracts/                カタログが外に公開する契約（ProductSummary、CatalogQueries）
+    domain/                   カタログの業務ルール（まだないので、空の index.ts だけ）
+    infrastructure/           カタログの I/O、読み取り、CRUD、組み立て、エンドポイント
+  host/                       各コンテキストを組み立ててエンドポイントを登録するだけ
+tests/
+```
+
+- フォルダー名は `src/<コンテキスト名>/<層>` にそろえる。ファイル名とフォルダー名は kebab-case。
+- dependency-cruiser と ESLint の規則はこのパスで層を判定するので、名前を崩さない。
+- 空の domain にも `index.ts` を置き、構成をそろえておく（格上げするときにワークフローを足すだけで済む）。
+
+## 依存の向き
+
+| フォルダー | import してよいもの |
+|---|---|
+| `<ctx>/domain` | 自分の domain と `src/lib` だけ（npm パッケージ、Node の組み込みモジュール、フレームワークも不可） |
+| `<ctx>/contracts` | 自分の contracts と `src/lib` だけ |
+| `<ctx>/infrastructure` | 自分の domain と contracts、他のコンテキストの contracts、npm パッケージ |
+| `host` | 各コンテキストの infrastructure |
+
+- 他のコンテキストの domain や infrastructure は import しない。必要なものは相手の contracts に公開してもらう。
+- contracts はドメインを import できないので、ドメイン型 → 契約の DTO の変換は infrastructure に置く。
+- ワークフローのフォルダーの外からは `index.ts` だけを import する。`index.ts` は公開する型（`export type * from "./public-types"`）とワークフローの関数だけを出す。
+- `src/lib` には Result や Brand のような、業務と関係ない純粋なライブラリだけを置く。業務の概念を置くと、全コンテキストの共有カーネルになってしまう。
+
+## 何をどこに置くか
+
+| 置くもの | 層 |
+|---|---|
+| 業務ルール（制約付きの型、状態ごとの型、ワークフロー、ワークフローの依存の関数の型） | domain |
+| 読み取り（クエリ）、単純な CRUD（ルール11） | infrastructure |
+| DB、外部 API、メール送信などの I/O | infrastructure |
+| 他のコンテキストへの腐敗防止層（ルール12） | 使う側の infrastructure |
+| HTTP の入力・出力 DTO（zod のスキーマを含む）と、ドメイン型との変換（ルール8） | infrastructure |
+| 組み立て（`compose`：依存を渡してワークフローを作る）とエンドポイント（`mapEndpoints`） | infrastructure の `<context>-module.ts` |
+| 他のコンテキストに公開する DTO・関数のオブジェクトの型・イベント | contracts |
+| 複数のコンテキストで使う、意味が完全に同じ小さな型 | 必要になったら `src/shared-kernel` を作る（ルール13。最初は使うコンテキストの `domain/common` に置く） |
+
+host（`app.ts`）は各コンテキストの `compose` と `mapEndpoints` を呼ぶだけにし、ロジックや組み立てを直接書かない。
+他のコンテキストを必要とするコンテキストには、相手の `compose` の結果のうち contracts の形の部分（`catalog.queries` など）だけを渡す。
+
+```ts
+const catalog = CatalogModule.compose();
+const ordering = OrderingModule.compose(catalog.queries);
+```
+
+## 新しいコンテキストを足すとき
+
+1. `src/<ctx>/contracts`、`src/<ctx>/domain`、`src/<ctx>/infrastructure` を作る（業務ルールがなければ domain は空の `index.ts` だけ）。
+2. `src/<ctx>/infrastructure/<ctx>-module.ts` に `compose` と `mapEndpoints` を作る。
+3. host から `compose` と `mapEndpoints` を呼ぶ。
+4. 依存の向きの検査は、フォルダー名が規則どおりなら自動で対象になる。`npm run lint:deps` で確かめる。
+
+## 新しいワークフローを足すとき
+
+1. 型を `src/<ctx>/domain/<workflow>/public-types.ts` と `internal-types.ts` に書く（`/dmmf-ts-design`）。
+2. 実装を `implementation.ts` に書き、`index.ts` から公開する。
+3. インフラの実装を `src/<ctx>/infrastructure/<workflow>/` に書く。
+4. `<ctx>-module.ts` の `compose` で依存を渡してワークフローを組み立て、`<Ctx>Services` に足す。`mapEndpoints` にエンドポイントを足す。
+
+## 大きくなったら
+
+コンテキストや層ごとに npm workspaces のパッケージ（`@app/ordering-domain` など）に分けてもよい。
+パッケージの `dependencies` で依存の向きを表せるので、規則がさらに強くなる。
+その場合も名前と依存の向きは同じにそろえ、dependency-cruiser の規則をパッケージのパスに合わせて書き直す。

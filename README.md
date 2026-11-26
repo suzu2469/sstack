@@ -6,8 +6,9 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディ�
 |---|---|---|
 | [`dmmf-csharp`](plugins/dmmf-csharp) | C# 15（.NET 11、union 型） | ルールのスキル、`/dmmf-design`、`/dmmf-review`、`dmmf-reviewer` エージェント、`.cs` 編集後の簡易チェック |
 | [`dmmf-fsharp`](plugins/dmmf-fsharp) | F#（FsToolkit.ErrorHandling） | ルールのスキル、`/dmmf-fs-design`、`/dmmf-fs-review`、`dmmf-fs-reviewer` エージェント、`.fs` 編集後の簡易チェック |
+| [`dmmf-typescript`](plugins/dmmf-typescript) | TypeScript（ブランド型、自前の Result、ESLint、dependency-cruiser） | ルールのスキル、`/dmmf-ts-design`、`/dmmf-ts-review`、`dmmf-ts-reviewer` エージェント、`.ts` 編集後の簡易チェック |
 
-どちらも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを同梱しています。
+どれも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを同梱しています。
 
 ## インストール（Claude Code）
 
@@ -15,11 +16,12 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディ�
 /plugin marketplace add suzu2469/dmmf-skills
 /plugin install dmmf-csharp@dmmf-skills
 /plugin install dmmf-fsharp@dmmf-skills
+/plugin install dmmf-typescript@dmmf-skills
 ```
 
-使う言語の方だけ入れれば大丈夫です。private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
+使う言語のものだけ入れれば大丈夫です。private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
 
-## ルール（両言語共通）
+## ルール（全言語共通）
 
 1. プリミティブを裸で使わない（制約付きの単純型 + スマートコンストラクタ）
 2. 選択肢は union / 判別共用体で表し、ワイルドカードで網羅性を潰さない
