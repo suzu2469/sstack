@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 在庫コンテキストが外に公開する契約（イベント）。どのプロジェクトにも依存しない -->
+
+  <ItemGroup>
+    <Compile Include="InventoryEvents.fs" />
+  </ItemGroup>
+
+</Project>

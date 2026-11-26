@@ -7,6 +7,8 @@
   <ItemGroup>
     <Compile Include="PlaceOrderTests.fs" />
     <Compile Include="CatalogTests.fs" />
+    <Compile Include="StockReservationTests.fs" />
+    <Compile Include="CrossContextFlowTests.fs" />
     <Compile Include="ArchitectureTests.fs" />
   </ItemGroup>
 
@@ -25,6 +27,10 @@
     <ProjectReference Include="..\..\src\Catalog.Contracts\Catalog.Contracts.fsproj" />
     <ProjectReference Include="..\..\src\Catalog.Domain\Catalog.Domain.fsproj" />
     <ProjectReference Include="..\..\src\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Contracts\Inventory.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Domain\Inventory.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Infrastructure\Inventory.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Messaging\Messaging.fsproj" />
   </ItemGroup>
 
 </Project>

@@ -6,9 +6,12 @@
   <ItemGroup>
     <Compile Include="Common/SimpleTypes.fs" />
     <Compile Include="Common/CompoundTypes.fs" />
+    <Compile Include="Common/OrderLifecycle.fs" />
     <Compile Include="PlaceOrder/PublicTypes.fs" />
     <Compile Include="PlaceOrder/InternalTypes.fs" />
     <Compile Include="PlaceOrder/Implementation.fs" />
+    <Compile Include="ApplyStockReservation/PublicTypes.fs" />
+    <Compile Include="ApplyStockReservation/Implementation.fs" />
   </ItemGroup>
 
   <ItemGroup>

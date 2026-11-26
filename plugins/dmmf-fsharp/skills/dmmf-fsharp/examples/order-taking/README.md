@@ -1,8 +1,9 @@
 # OrderTaking（F#）— 『Domain Modeling Made Functional』の注文ワークフローのお手本
 
 本の第2部・第3部にある「注文を受け付ける（PlaceOrder）」ワークフローを、本の流儀のまま F# で書いたものです。
-注文とカタログの2つのコンテキストがあり、どちらも同じ3層構成にしています。
+注文・カタログ・在庫の3つのコンテキストがあり、どれも同じ3層構成にしています。
 注文は本のワークフロー、カタログは「製品の登録（コマンドのワークフロー）」「見積もり（クエリのワークフロー）」「製品一覧（ポリシーを通す薄いクエリ）」の3種類を示しています（ルール11）。
+注文を受け付けると在庫コンテキストが在庫を引き当て、その結果で注文が確定か取り消しに進みます。コンテキストをまたぐ更新は、アウトボックスとイベントで結果整合させています（ルール15）。
 Result の合成には FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` を使っています。
 コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
@@ -15,6 +16,7 @@ dotnet run --project src/Host
 
 ```
 src/
+  Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない）
   SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
   Ordering.Domain/           注文の純粋な型とワークフロー（業務ルールはここだけ）
@@ -22,6 +24,9 @@ src/
   Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
   Catalog.Domain/            カタログの型、ワークフロー（RegisterProduct、QuotePrice）、権限・公開範囲のポリシー
   Catalog.Infrastructure/    保存、薄いクエリ、DTO の変換、組み立て、エンドポイント
+  Inventory.Contracts/       在庫が外に公開するイベント（StockReservedDto、StockReservationFailedDto）
+  Inventory.Domain/          在庫の型とワークフロー（ReserveStock）
+  Inventory.Infrastructure/  在庫の保存、注文のイベントの受け取り（腐敗防止層）、組み立て
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 tests/
   OrderTaking.Tests/         ワークフローのテスト、依存の向きのテスト
@@ -32,10 +37,11 @@ tests/
 | プロジェクト | 参照してよいもの |
 |---|---|
 | `SharedKernel` | なし |
+| `Messaging` | なし（技術的な部品） |
 | `X.Domain` | `SharedKernel` だけ（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
 | `X.Contracts` | なし |
-| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts`、`SharedKernel` |
-| `Host` | 各コンテキストの `Infrastructure` |
+| `X.Infrastructure` | 自分の `Domain` と `Contracts`、他のコンテキストの `Contracts`、`SharedKernel`、`Messaging` |
+| `Host` | 各コンテキストの `Infrastructure` と `Messaging` |
 
 どのコンテキストも層の役割は同じで、違いは Domain 層の厚さ（ワークフローやポリシーの量）だけです。
 
@@ -70,9 +76,18 @@ tests/
 | `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
 | `src/Catalog.Infrastructure/ProductQueries.fs` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ。ただしポリシーは必ず通す | 11 |
 | `src/Catalog.Infrastructure/CatalogModule.fs` | カタログの入口（`compose`、`mapEndpoints`）。登録したイベントを受けて保存する | 7, 14 |
+| `src/Ordering.Domain/Common/OrderLifecycle.fs` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
+| `src/Ordering.Domain/ApplyStockReservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
+| `src/Ordering.Infrastructure/OrderingDatabase.fs` | 注文の DB の代わり（注文・アウトボックス・処理済みメッセージを1つのトランザクションで） | 15 |
+| `src/Ordering.Infrastructure/StockReservationHandlers.fs`、`InventoryAdapter.fs` | 在庫のイベントの受け取り（冪等）と腐敗防止層 | 12, 15 |
+| `src/Inventory.Domain/ReserveStock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
+| `src/Inventory.Infrastructure/OrderPlacedHandler.fs` | 注文の OrderPlaced の受け取り（冪等）と腐敗防止層 | 12, 15 |
+| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`）、ハンドラー | 15 |
 | `src/Host/Program.fs` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/OrderTaking.Tests/CatalogTests.fs` | カタログのワークフローとポリシーのテスト | 11 |
+| `tests/OrderTaking.Tests/StockReservationTests.fs` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
+| `tests/OrderTaking.Tests/CrossContextFlowTests.fs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等）のテスト | 15 |
 | `tests/OrderTaking.Tests/ArchitectureTests.fs` | 依存の向きの検査 | 7, 12, 14 |
 
 ## 書き方の約束

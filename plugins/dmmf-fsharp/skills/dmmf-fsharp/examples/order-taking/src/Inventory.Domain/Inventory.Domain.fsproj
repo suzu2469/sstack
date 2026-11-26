@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    在庫コンテキストのドメイン層: 純粋なロジックだけ。
+    - ReserveStock: 注文の在庫を引き当てる（コマンドのワークフロー。全部引き当てるか、まったく引き当てないか）
+  -->
+
+  <ItemGroup>
+    <Compile Include="Common/InventoryTypes.fs" />
+    <Compile Include="ReserveStock/PublicTypes.fs" />
+    <Compile Include="ReserveStock/Implementation.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SharedKernel\SharedKernel.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FsToolkit.ErrorHandling" Version="4.18.0" />
+  </ItemGroup>
+
+</Project>

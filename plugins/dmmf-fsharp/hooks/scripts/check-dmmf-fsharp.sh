@@ -61,6 +61,8 @@ add 2 "match に | _ -> の腕があります。判別共用体への match な�
 
 # ドメイン層だけ
 if [ "$is_domain" = "1" ]; then
+  add 15 "ドメインからメッセージング（アウトボックスや配信）を使っています。ワークフローはイベントを返すだけにし、記録と配信は Infrastructure で行ってください" \
+    '^[[:space:]]*open[[:space:]]+Messaging\b'
   add 7 "ドメインで現在時刻を直接取得しています。値か関数を引数で渡してください" \
     'DateTime(Offset)?\.(Now|UtcNow|Today)\b'
   add 7 "ドメインで ID や乱数を直接生成しています。関数を引数で渡してください" \

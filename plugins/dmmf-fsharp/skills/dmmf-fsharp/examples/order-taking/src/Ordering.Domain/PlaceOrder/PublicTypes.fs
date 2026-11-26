@@ -34,22 +34,6 @@ type UnvalidatedOrder =
       BillingAddress: UnvalidatedAddress
       Lines: UnvalidatedOrderLine list }
 
-// ---- 価格計算済みの注文（イベントに載せるので公開） ----
-
-type PricedOrderLine =
-    { OrderLineId: OrderLineId
-      ProductCode: ProductCode
-      Quantity: OrderQuantity
-      LinePrice: Price }
-
-type PricedOrder =
-    { OrderId: OrderId
-      CustomerInfo: CustomerInfo
-      ShippingAddress: Address
-      BillingAddress: Address
-      AmountToBill: BillingAmount
-      Lines: PricedOrderLine list }
-
 // ---- 出力: ドメインイベント ----
 
 type OrderPlaced = PricedOrder

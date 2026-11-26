@@ -7,8 +7,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Messaging\Messaging.fsproj" />
     <ProjectReference Include="..\Ordering.Infrastructure\Ordering.Infrastructure.fsproj" />
     <ProjectReference Include="..\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
+    <ProjectReference Include="..\Inventory.Infrastructure\Inventory.Infrastructure.fsproj" />
   </ItemGroup>
 
 </Project>

@@ -24,22 +24,6 @@ public sealed record UnvalidatedOrder(
     UnvalidatedAddress BillingAddress,
     IReadOnlyList<UnvalidatedOrderLine> Lines);
 
-// ---- 価格計算済みの注文（イベントに載せるので公開） ----
-
-public sealed record PricedOrderLine(
-    OrderLineId OrderLineId,
-    ProductCode ProductCode,
-    OrderQuantity Quantity,
-    Price LinePrice);
-
-public sealed record PricedOrder(
-    OrderId OrderId,
-    CustomerInfo CustomerInfo,
-    Address ShippingAddress,
-    Address BillingAddress,
-    BillingAmount AmountToBill,
-    IReadOnlyList<PricedOrderLine> Lines);
-
 // ---- 出力: ドメインイベント ----
 
 public sealed record OrderPlaced(PricedOrder Order);

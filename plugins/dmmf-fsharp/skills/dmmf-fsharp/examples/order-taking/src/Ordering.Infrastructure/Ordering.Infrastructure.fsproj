@@ -2,15 +2,19 @@
 
   <!--
     注文コンテキストの Infrastructure 層。
-    外部サービス、他のコンテキストへの腐敗防止層、DTO の変換、組み立て（合成ルート）、エンドポイントを置く。
-    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts だけ。
+    保存（注文、アウトボックス、処理済みメッセージ）、外部サービス、他のコンテキストへの腐敗防止層とイベントの受け取り、
+    DTO の変換、組み立て（合成ルート）、エンドポイントを置く。
+    参照してよいのは、自分の Domain と Contracts、他のコンテキストの Contracts、SharedKernel、Messaging だけ。
   -->
 
   <ItemGroup>
     <Compile Include="OrderFormDto.fs" />
     <Compile Include="EventMapping.fs" />
     <Compile Include="CatalogAdapter.fs" />
+    <Compile Include="InventoryAdapter.fs" />
     <Compile Include="ExternalServices.fs" />
+    <Compile Include="OrderingDatabase.fs" />
+    <Compile Include="StockReservationHandlers.fs" />
     <Compile Include="OrderingModule.fs" />
   </ItemGroup>
 
@@ -22,6 +26,9 @@
     <ProjectReference Include="..\Ordering.Domain\Ordering.Domain.fsproj" />
     <ProjectReference Include="..\Ordering.Contracts\Ordering.Contracts.fsproj" />
     <ProjectReference Include="..\Catalog.Contracts\Catalog.Contracts.fsproj" />
+    <ProjectReference Include="..\Inventory.Contracts\Inventory.Contracts.fsproj" />
+    <ProjectReference Include="..\SharedKernel\SharedKernel.fsproj" />
+    <ProjectReference Include="..\Messaging\Messaging.fsproj" />
   </ItemGroup>
 
 </Project>

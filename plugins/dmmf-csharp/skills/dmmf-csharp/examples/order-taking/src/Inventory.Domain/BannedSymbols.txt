@@ -1,0 +1,12 @@
+P:System.DateTime.Now;ドメインで現在時刻を直接取得しない。値か関数を引数で渡す
+P:System.DateTime.UtcNow;ドメインで現在時刻を直接取得しない。値か関数を引数で渡す
+P:System.DateTime.Today;ドメインで現在時刻を直接取得しない。値か関数を引数で渡す
+P:System.DateTimeOffset.Now;ドメインで現在時刻を直接取得しない。値か関数を引数で渡す
+P:System.DateTimeOffset.UtcNow;ドメインで現在時刻を直接取得しない。値か関数を引数で渡す
+M:System.Guid.NewGuid;ドメインで ID を直接生成しない。関数を引数で渡す
+T:System.Random;ドメインで乱数を直接使わない。関数を引数で渡す
+T:System.Console;ドメインで入出力しない
+T:System.IO.File;ドメインで入出力しない
+T:System.IO.Directory;ドメインで入出力しない
+T:System.Net.Http.HttpClient;ドメインで通信しない。依存は関数として引数で渡す
+T:System.Environment;ドメインで環境に依存しない

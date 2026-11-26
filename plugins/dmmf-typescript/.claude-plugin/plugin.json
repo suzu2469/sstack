@@ -1,6 +1,6 @@
 {
   "name": "dmmf-typescript",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "『Domain Modeling Made Functional』の流儀を TypeScript で守らせるためのルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック",
   "keywords": [
     "typescript",

@@ -25,3 +25,11 @@ type OrderAcknowledgmentSentDto =
 
 /// イベントの種類（Type）と中身（Data）の組
 type OrderingEventDto = { Type: string; Data: obj }
+
+/// 注文が確定した（在庫を引き当て済み）
+type OrderConfirmedDto = { OrderId: string }
+
+/// 在庫が足りず、注文を取り消した
+type OrderCancelledDto =
+    { OrderId: string
+      ShortProductCodes: string list }

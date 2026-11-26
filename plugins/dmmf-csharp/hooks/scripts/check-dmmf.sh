@@ -61,6 +61,8 @@ add 2 "switch に _ / default の腕があります。union（または closed �
 
 # ドメイン層だけ
 if [ "$is_domain" = "1" ]; then
+  add 15 "ドメインからメッセージング（アウトボックスや配信）を使っています。ワークフローはイベントを返すだけにし、記録と配信は Infrastructure で行ってください" \
+    '^[[:space:]]*using[[:space:]]+Messaging\b'
   add 7 "ドメインで現在時刻を直接取得しています。値か関数を引数で渡してください" \
     'DateTime(Offset)?\.(Now|UtcNow|Today)\b'
   add 7 "ドメインで ID や乱数を直接生成しています。関数を引数で渡してください" \

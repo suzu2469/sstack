@@ -14,3 +14,9 @@ public sealed record OrderAcknowledgmentSentDto(string OrderId, string EmailAddr
 
 /// <summary>イベントの種類（Type）と中身（Data）の組</summary>
 public sealed record OrderingEventDto(string Type, object Data);
+
+/// <summary>注文が確定した（在庫を引き当て済み）</summary>
+public sealed record OrderConfirmedDto(string OrderId);
+
+/// <summary>在庫が足りず、注文を取り消した</summary>
+public sealed record OrderCancelledDto(string OrderId, IReadOnlyList<string> ShortProductCodes);

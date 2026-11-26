@@ -8,6 +8,7 @@
 
 ```
 src/
+  Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない。ルール15）
   SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO など）
   Ordering.Domain/           注文の純粋な型とワークフロー
@@ -15,6 +16,9 @@ src/
   Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries）
   Catalog.Domain/            カタログの型、ワークフロー（製品の登録、見積もり）、権限・公開範囲のポリシー
   Catalog.Infrastructure/    カタログの I/O、薄いクエリ、DTO の変換、組み立て、エンドポイント
+  Inventory.Contracts/       在庫が外に公開する契約（StockReservedDto など）
+  Inventory.Domain/          在庫の型とワークフロー（ReserveStock）
+  Inventory.Infrastructure/  在庫の保存、注文のイベントの受け取り（腐敗防止層）、組み立て
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 ```
 
@@ -26,10 +30,11 @@ F# のプロジェクトにはソースファイルが1つ以上必要なので�
 | プロジェクト | 参照してよいもの |
 |---|---|
 | `SharedKernel` | なし |
+| `Messaging` | なし（技術的な部品。どのコンテキストにも依存しない） |
 | `X.Domain` | `SharedKernel` だけ（フレームワークや I/O にも依存しない。FsToolkit.ErrorHandling などの純粋なライブラリは可） |
 | `X.Contracts` | なし |
-| `X.Infrastructure` | 自分の `X.Domain` と `X.Contracts`、他のコンテキストの `Y.Contracts`、`SharedKernel` |
-| `Host` | 各コンテキストの `X.Infrastructure` |
+| `X.Infrastructure` | 自分の `X.Domain` と `X.Contracts`、他のコンテキストの `Y.Contracts`、`SharedKernel`、`Messaging` |
+| `Host` | 各コンテキストの `X.Infrastructure` と `Messaging` |
 
 - 他のコンテキストの `Domain` や `Infrastructure` は参照しない。必要なものは相手の `Contracts` に公開してもらう。
 - `Contracts` はドメインを参照できないので、ドメイン型 → 契約の DTO の変換は `Infrastructure` に置く。
@@ -42,6 +47,7 @@ F# のプロジェクトにはソースファイルが1つ以上必要なので�
 | 薄いクエリ（見てよいものを絞り込んで返すだけ。判定はドメインのポリシーで行う）（ルール11） | Infrastructure |
 | DB、外部 API、メール送信などの I/O | Infrastructure |
 | 他のコンテキストへの腐敗防止層（ルール12） | 使う側の Infrastructure |
+| 他のコンテキストのイベントを受け取るハンドラー、アウトボックスへの記録、処理済みメッセージの記録（ルール15） | Infrastructure（技術的な部品は `Messaging`） |
 | HTTP の入力・出力 DTO と、ドメイン型との変換（ルール8） | Infrastructure |
 | 組み立て（`compose`：依存の部分適用）とエンドポイント（`mapEndpoints`） | Infrastructure の `<Context>Module.fs` |
 | 他のコンテキストに公開する DTO・関数のレコード・イベント | Contracts |

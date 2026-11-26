@@ -51,6 +51,7 @@ tests/
 | 薄いクエリ（見てよいものを絞り込んで返すだけ。判定はドメインのポリシーで行う）（ルール11） | infrastructure |
 | DB、外部 API、メール送信などの I/O | infrastructure |
 | 他のコンテキストへの腐敗防止層（ルール12） | 使う側の infrastructure |
+| 他のコンテキストのイベントを受け取るハンドラー、アウトボックスへの記録、処理済みメッセージの記録（ルール15） | infrastructure（アウトボックスや配信などの技術的な部品は `src/lib/` など、業務の概念を持たない場所に置く） |
 | HTTP の入力・出力 DTO（zod のスキーマを含む）と、ドメイン型との変換（ルール8） | infrastructure |
 | 組み立て（`compose`：依存を渡してワークフローを作る）とエンドポイント（`mapEndpoints`） | infrastructure の `<context>-module.ts` |
 | 他のコンテキストに公開する DTO・関数のオブジェクトの型・イベント | contracts |

@@ -45,3 +45,13 @@ let toErrorDto (error: PlaceOrderError) : PlaceOrderErrorDto =
         { Code = "PricingError"
           Message = message
           FieldName = null }
+
+/// 在庫の引き当て結果を反映したイベント → 公開契約
+let stockReservationToContract (applied: Ordering.Domain.ApplyStockReservation.ApplyStockReservationEvent) : obj =
+    match applied with
+    | Ordering.Domain.ApplyStockReservation.OrderConfirmed order ->
+        box { OrderConfirmedDto.OrderId = OrderId.value order.OrderId }
+    | Ordering.Domain.ApplyStockReservation.OrderCancelled(order, shortProducts) ->
+        box
+            { OrderCancelledDto.OrderId = OrderId.value order.OrderId
+              ShortProductCodes = shortProducts |> List.map ProductCode.value }

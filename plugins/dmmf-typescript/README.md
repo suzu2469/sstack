@@ -18,7 +18,8 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、TypeScript で
 2. 実装後やコミット前に `/dmmf-ts-review` でレビューする
 3. コンテキストごとに `src/<ctx>/contracts`・`domain`・`infrastructure` の3つのフォルダーをそろえる（`skills/dmmf-typescript/references/project-structure.md`）
 4. コマンドは原則ワークフロー、クエリもルールがあればワークフローにする（薄いクエリでもポリシーは必ず通す）。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-typescript/references/workflow-or-not.md`、`cross-context.md`）
-5. ルールをコンパイラと lint でも強制したい場合は、`skills/dmmf-typescript/references/project-setup.md` の設定（tsconfig の厳しい設定、ESLint、dependency-cruiser）をプロジェクトに入れる
+5. 1つのリクエストで複数のコンテキストを更新するときは、イベントとアウトボックスで伝える（`skills/dmmf-typescript/references/cross-context-updates.md`）
+6. ルールをコンパイラと lint でも強制したい場合は、`skills/dmmf-typescript/references/project-setup.md` の設定（tsconfig の厳しい設定、ESLint、dependency-cruiser）をプロジェクトに入れる
 
 前提にしている書き方:
 - 制約付きの型はブランド型（`Brand<string, "OrderId">`）と、同じ名前のコンパニオンの `create` / `value`

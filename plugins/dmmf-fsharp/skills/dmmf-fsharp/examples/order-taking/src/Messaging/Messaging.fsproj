@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    メッセージングの技術的な部品（アウトボックス、配信、イベントハンドラー）。業務の概念は置かない。
+    各コンテキストの Infrastructure と Host から使う。Domain と Contracts からは使わない（ルール14・15）。
+  -->
+
+  <ItemGroup>
+    <Compile Include="Outbox.fs" />
+    <Compile Include="OutboxRelay.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

@@ -2,6 +2,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Catalog.Domain.QuotePrice;
 using Catalog.Domain.RegisterProduct;
 using Catalog.Infrastructure;
+using Inventory.Domain.ReserveStock;
+using Inventory.Infrastructure;
+using Messaging;
+using Ordering.Domain.ApplyStockReservation;
+using Ordering.Infrastructure.PlaceOrder;
 using Ordering.Domain.PlaceOrder;
 using Ordering.Infrastructure;
 
@@ -16,8 +21,10 @@ public class CompositionRootTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddMessaging();
         services.AddCatalog();
         services.AddOrdering();
+        services.AddInventory();
 
         // ValidateScopes: Singleton が Scoped を閉じ込めていないかを検査する
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -30,5 +37,9 @@ public class CompositionRootTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<PlaceOrderWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<RegisterProductWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<QuotePriceWorkflow>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<PlaceOrderService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ApplyStockReservationWorkflow>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ReserveStockWorkflow>());
+        Assert.Equal(3, scope.ServiceProvider.GetServices<IMessageHandler>().Count());
     }
 }

@@ -33,6 +33,9 @@ internal static class PlaceOrderCompositionRoot
                 sendAcknowledgment: email.SendAsync);
         });
 
+        // 3. ワークフローを実行して保存するサービス（読み込み → 純粋な処理 → 書き込み）
+        services.AddScoped<PlaceOrderService>();
+
         return services;
     }
 }
