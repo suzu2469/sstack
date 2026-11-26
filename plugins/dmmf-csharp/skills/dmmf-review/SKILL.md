@@ -1,7 +1,7 @@
 ---
 name: dmmf-review
 description: >
-  Use to review C# domain code against DMMF rules.
+  Use to review C# domain code for DMMF rule violations.
   This skill should be used when the user asks to review C# domain code against the Domain Modeling
   Made Functional rules, e.g. "/dmmf-review", "DMMF でレビューして", "ドメインのコードをレビュー",
   "ルール違反がないかチェック", "review this against DMMF". It runs the dmmf-reviewer agent on the

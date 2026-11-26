@@ -1,7 +1,7 @@
 ---
 name: dmmf-fs-review
 description: >
-  Use to review F# domain code against DMMF rules.
+  Use to review F# domain code for DMMF rule violations.
   This skill should be used when the user asks to review F# domain code against the Domain Modeling
   Made Functional rules, e.g. "/dmmf-fs-review", "DMMF でレビューして", "ドメインのコードをレビュー",
   "ルール違反がないかチェック", "review this against DMMF". It runs the dmmf-fs-reviewer agent on the
