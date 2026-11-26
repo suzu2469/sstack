@@ -202,9 +202,9 @@ let placeOrder
         asyncResult {
             let! validatedOrder =
                 validateOrder checkProductCodeExists checkAddressExists unvalidatedOrder
-                |> AsyncResult.mapError Validation
+                |> AsyncResult.mapError PlaceOrderError.Validation
 
-            let! pricedOrder = priceOrder getProductPrice validatedOrder |> Result.mapError Pricing
+            let! pricedOrder = priceOrder getProductPrice validatedOrder |> Result.mapError PlaceOrderError.Pricing
 
             let! acknowledgment =
                 acknowledgeOrder createAcknowledgmentLetter sendAcknowledgment pricedOrder
