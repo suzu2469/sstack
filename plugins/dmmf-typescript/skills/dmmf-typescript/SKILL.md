@@ -24,14 +24,16 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 - `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
 - `references/cross-context.md` — ワークフローやコンテキストをまたぐ依存の扱い方
 - `references/cross-context-updates.md` — 1つのリクエストで複数のコンテキストを更新したいときの扱い方（イベント、アウトボックス、冪等、サガ）
+- `references/brownfield-refactor.md` — 既存のリポジトリを組み直す手順（基準の記録、処理の棚卸し、フレームワークの制約の割り当て、段階分け、動作の変化の承認）
 
 ## 作業手順（必須）
 
+0. **既存のリポジトリ全体を組み直す依頼なら**、`references/brownfield-refactor.md` の手順で、先に棚卸しの表と段階の計画を作る。最初の段の型だけを書いて止める。
 1. **ワークフローにすべきかを判断する。** ルール11に従う。コマンドは原則ワークフローにする。クエリも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローにする。「見てよいものを絞り込んで返すだけ」のクエリだけを、ポリシーを通す薄いクエリとして作る。
 2. **型だけを先に書く。** ワークフローの入力・状態・出力イベント・エラー・依存（I/O）、各ステップの関数の型を定義する。実装はまだ書かない。新しいワークフローなら `/dmmf-ts-design` の手順に従う。
-3. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。
+3. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。GitHub でレビューしてもらう場合は、設計（spec/plan と型）をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、設計文書と型を別のコミットにする。ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。レビュー中に決まった修正は、同じブランチに追加のコミットで載せる。
 4. 承認後に実装する。
-5. 型チェック・lint・依存の向きの検査・テストを実行し（お手本では `npm run check`）、`references/checklist.md` で自己点検して、違反を直してから報告する。大きな変更では `dmmf-ts-reviewer` エージェントにレビューさせる。
+5. 型チェック・lint・依存の向きの検査・テストを実行し（お手本では `npm run check`）、`references/checklist.md` で自己点検して、違反を直してから報告する。既存のリポジトリでは、変更前に記録した基準（既存のエラー件数・スキップ件数）と比べて報告する。大きな変更では `dmmf-ts-reviewer` エージェントにレビューさせる。
 
 ## ルール
 
@@ -42,6 +44,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 - ブランド型へのキャスト（`as`）は、**`simple-types.ts` という名前のファイルの `create` の中だけ** で行う。他の場所での `as` は lint でエラーにする（`as const` は可）。ワークフロー専用の制約付きの型も、そのワークフローのフォルダーの `simple-types.ts` に置く。
 - 例外：外部から来たままの値を表す `Unvalidated*` 型と DTO だけはプリミティブを使ってよい。
 - 検証済みの部品だけでできている複合型（`CustomerInfo`、`Address` など）は普通のオブジェクト型でよい。
+- 検証するまでもない固定値（既定のアイコン、残高のゼロなど）や、ブランド型の中で閉じた演算（`add` など）は、同じ `simple-types.ts` のコンパニオンの中に限り `as` で定義してよい。
 - 制約のない「意味を区別するための包み」（`HtmlString`、`CheckedAddress` など）は、`{ readonly kind: "HtmlString"; readonly html: string }` のようなタグ付きのオブジェクトにする（キャストを使わない）。
 
 ### 2. 選択肢は判別共用体で表す
@@ -123,6 +126,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 - 境界づけられたコンテキストごとに `src/<context>/contracts`、`src/<context>/domain`、`src/<context>/infrastructure` の3つのフォルダーを作り、`src/host` は各コンテキストの入口を呼ぶだけにする。
 - どのコンテキストも層の役割は同じにする。業務ルールは domain、薄いクエリ・I/O・腐敗防止層・DTO の変換・組み立て・エンドポイントは infrastructure、他のコンテキストへの公開は contracts。ワークフローを使わないコンテキストは domain が空なだけで、構成は変えない。
 - 依存の向き：domain は自分自身と `src/lib`、`src/shared-kernel` 以外に依存しない。contracts は自分自身と `src/lib` 以外に依存しない。infrastructure は自分の domain と contracts、他のコンテキストの contracts、`src/lib`、`src/shared-kernel`、`src/messaging`、npm パッケージだけに依存する。host は各コンテキストの infrastructure と `src/messaging` だけに依存する。
+- エンドポイントがモジュールの読み込み時に定義されるフレームワーク（TanStack Start の `createServerFn` など）では、エンドポイントを host の薄い入口に置き、host の合成ルートで組み立てたサービスを呼ぶ。infrastructure に置くと、他のコンテキストの実装を受け取る正しい方法がないため（`references/brownfield-refactor.md` の手順5）。UI が使う DTO の型も、この入口から再エクスポートする（host が contracts に直接依存しないように）。
 - 依存の向きは dependency-cruiser で検査し、テスト（`tests/architecture.test.ts`）からも実行する。フォルダー名の規則に沿っていれば、新しいコンテキストも自動で検査の対象になる。
 - コンテキストが大きくなったら、npm workspaces でコンテキストや層ごとのパッケージに分けてもよい。その場合も名前と依存の向きは同じにそろえる。
 - 詳細は `references/project-structure.md`。
@@ -141,7 +145,10 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 ## プロジェクト設定
 
 tsconfig の厳しい設定、ESLint のルール、dependency-cruiser の設定が未導入なら、`references/project-setup.md` の内容の追加を提案する。
+既存のプロジェクトでは、全体の tsconfig は変えずに、domain 専用の tsconfig で強制する。lint が ESLint でない（Biome など）場合、ESLint を domain だけに足すかはユーザーに聞く。勝手に lint ツールを増やさない。
 
 ## 編集時の簡易チェック
 
 このプラグインは `.ts` / `.tsx` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への `switch` の `default` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。プロジェクトに ESLint の設定があれば、そちらの結果を優先する。
+
+- スクリプトは `default` という語を switch の default として拾う。コンパニオンのメンバーに `default` という名前を付けない（`whenOmitted` など、意味のある名前にする）。`dmmf-ignore` で黙らせるより名前を変えるほうが読みやすい。

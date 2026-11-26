@@ -30,6 +30,37 @@ npm install -D typescript@~6.0 typescript-eslint eslint @eslint/js eslint-plugin
 }
 ```
 
+## 既存のプロジェクトに足すとき（domain 専用の tsconfig）
+
+既存のプロジェクトで全体の tsconfig を厳しくすると、UI やテストにまで大量のエラーが出る。domain だけを厳しく検査する tsconfig を別に作る。
+
+```jsonc
+// tsconfig.domain.json — 実行: tsc --noEmit -p tsconfig.domain.json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],   // DOM を外す → fetch・document・console が型エラーになる（ルール7）
+    "types": [],         // node・vite/client・workers の型を外す → process・Buffer なども型エラーになる
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true
+  },
+  "include": ["src/lib/brand.ts", "src/lib/result.ts", "src/lib/non-empty-array.ts", "src/shared-kernel/**/*.ts", "src/*/domain/**/*.ts"]
+}
+```
+
+- `include` には、domain と、domain が使う純粋な `src/lib` のファイルだけを名前で並べる。`src/lib` にフレームワークに依存するファイルが混ざっていても、巻き込まずに済む。
+- これは通常の型チェックとは別の検査になる。`package.json` の scripts（`typecheck:domain`）と CI に足す。
+- Hermes の write_file は、`.json` の構文チェックでコメントを許さない。コメント付きの tsconfig は、シェルのヒアドキュメントで書く。
+
+### lint が ESLint でないプロジェクト（Biome など）
+
+- Biome では、ユニオン型の switch の網羅性（`default` の禁止）や、domain での `as`・`let`・ループ・`throw` の禁止を検査できない。まず型チェック（`noImplicitReturns`）と dependency-cruiser で守れる範囲を入れる。そのうえで、ESLint を **domain 層だけ** に足し、フォーマットと一般の lint は既存のツールのままにする案を出して、ユーザーに決めてもらう。
+- 新しく書いたファイルは、リポジトリの formatter で整形する（例: `bunx biome format --write <paths>`）。渡すのは自分が書いたファイルだけにする。`src/lib` のようなディレクトリを渡すと、元から整形されていない無関係なファイルまで書き換わる。コミットの前に `git status` で意図しないファイルが変わっていないか確かめ、変わっていたら `git restore` で戻す。お手本は2スペースだが、リポジトリの設定（インデント幅・引用符）に合わせる。
+- パッケージマネージャーとスクリプトの実行方法も、リポジトリに合わせる（bun なら `bun add -d`、`bun run`）。
+
 ## ESLint（eslint.config.js）
 
 型情報を使うルールがあるので、`parserOptions.projectService: true` を設定する。

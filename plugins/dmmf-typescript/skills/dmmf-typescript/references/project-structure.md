@@ -79,6 +79,9 @@ const catalog = CatalogModule.compose();
 const ordering = OrderingModule.compose(catalog.queries);
 ```
 
+エンドポイントがモジュールの読み込み時に定義されるフレームワーク（TanStack Start の `createServerFn` など）では、host に `composition.ts` を作って組み立て済みのサービスを export し、エンドポイントは host の薄い入口に置く（`references/brownfield-refactor.md` の手順5）。
+2つのコンテキストが互いに問い合わせるときの組み立ての順番は `references/cross-context.md` の「両方向に問い合わせが必要なとき」。
+
 ## 新しいコンテキストを足すとき
 
 1. `src/<ctx>/contracts`、`src/<ctx>/domain`、`src/<ctx>/infrastructure` を作る（業務ルールがなければ domain は空の `index.ts` だけ）。
