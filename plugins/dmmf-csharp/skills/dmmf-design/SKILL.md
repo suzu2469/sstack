@@ -1,6 +1,7 @@
 ---
 name: dmmf-design
 description: >
+  Use to design C# workflow types first. DMMF, no impl.
   This skill should be used when the user wants to design a new domain workflow or use case in C#
   before implementing it, e.g. "/dmmf-design", "ワークフローを設計して", "型から設計したい",
   "新しいユースケースのドメインモデルを考えて", "design the types for this workflow".

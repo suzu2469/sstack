@@ -1,6 +1,7 @@
 ---
 name: dmmf-csharp
 description: >
+  Use when writing C# domain code. Enforces DMMF rules.
   This skill should be used whenever C# domain logic is designed, written, changed or reviewed:
   domain types, value objects, entities, workflows, use cases, validation, or business rules in a
   .NET project. Trigger phrases include "ドメインモデル", "値オブジェクト", "ワークフローを実装",
@@ -144,3 +145,5 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 ## 編集時の簡易チェック
 
 このプラグインは `.cs` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への switch の `_` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。
+
+- **フックが動かない環境（Hermes Agent など）では**：ドメイン層のファイルを書いたら、このスキルのフォルダーから見て `../../hooks/scripts/check-dmmf.sh` にあるスクリプトを、ファイルごとに手で流す：`printf '{"tool_input":{"file_path":"%s"}}' "<絶対パス>" | bash <このスキルのフォルダー>/../../hooks/scripts/check-dmmf.sh`。何も出力しなければ問題なし、`"decision": "block"` の JSON が出たら、その `reason` が指摘。

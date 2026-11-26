@@ -1,6 +1,7 @@
 ---
 name: dmmf-ts-review
 description: >
+  Use to review TS domain code against DMMF rules.
   This skill should be used when the user asks to review TypeScript domain code against the Domain Modeling
   Made Functional rules, e.g. "/dmmf-ts-review", "DMMF でレビューして", "ドメインのコードをレビュー",
   "ルール違反がないかチェック", "review this against DMMF". It runs the dmmf-ts-reviewer agent on the
@@ -22,6 +23,7 @@ metadata:
    - `node_modules` と生成されたファイル（`dist` など）は除く。対象がなければ、その旨を伝えて終わる。
 
 2. **レビュー用エージェントに任せる。** `dmmf-ts-reviewer` エージェントを起動し、対象ファイルの一覧と、ドメイン層のフォルダー（`src/<ctx>/domain` など）がどれかを渡す。実装した本人の視点を持ち込まないよう、自分では判定せずエージェントの結果を使う。
+   - **エージェントを起動できない環境（Hermes Agent など）では**：同じ定義の写しが `references/reviewer-agent.md` にある。サブエージェント（Hermes では `delegate_task`）を起動し、その本文（frontmatter より後ろ）を context にそのまま入れ、対象ファイルの一覧（絶対パス）とドメイン層の場所を渡す。サブエージェントにはファイルを変更させない。
 
 3. **結果を報告する。** エージェントの指摘を、重大度（違反 → 要検討）の順に、ルール番号・ファイルと行・修正案を添えて短く伝える。違反がなければそう伝える。
 

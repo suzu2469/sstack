@@ -1,6 +1,6 @@
 # dmmf-skills
 
-Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディングエージェント（Claude Code）に守らせるためのプラグイン集です。
+Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディングエージェント（Claude Code、Hermes Agent）に守らせるためのプラグイン集です。
 
 | プラグイン | 対象 | 中身 |
 |---|---|---|
@@ -20,6 +20,27 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディ�
 ```
 
 使う言語のものだけ入れれば大丈夫です。private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
+
+## インストール（Hermes Agent）
+
+clone して、`plugins/` を Hermes のスキルの置き場所に足します。Hermes は下の階層の `SKILL.md` まで探すので、3つのプラグインのスキルがまとめて入ります。
+
+```yaml
+# ~/.hermes/config.yaml
+skills:
+  external_dirs:
+    - <clone した場所>/plugins
+```
+
+更新は `git pull` だけです。`~/.hermes/skills/` に同じ名前のスキルが残っていると、そちらが優先されるので消してください。
+
+Claude Code との違い:
+
+- レビュー用エージェントは自動では登録されません。レビュー用スキルは、`agents/` の写し（`references/reviewer-agent.md`）をサブエージェント（`delegate_task`）に渡します。
+- 編集時の簡易チェック（フック）は動きません。各スキルの「編集時の簡易チェック」に書いた手順で、スクリプトを手で流します。
+- Hermes のスキル一覧に出るのは、description の1行目の短い説明（56文字まで）です。
+
+`agents/*-reviewer.md` を直したら、`scripts/hermes-compat.sh` を実行して写しをそろえてください。CI が写しのずれと description の長さを検査します。
 
 ## ルール（全言語共通）
 

@@ -1,6 +1,7 @@
 ---
 name: dmmf-ts-design
 description: >
+  Use to design TS workflow types first. DMMF, no impl.
   This skill should be used when the user wants to design a new domain workflow or use case in TypeScript
   before implementing it, e.g. "/dmmf-ts-design", "ワークフローを設計して", "型から設計したい",
   "新しいユースケースのドメインモデルを考えて", "design the types for this workflow".

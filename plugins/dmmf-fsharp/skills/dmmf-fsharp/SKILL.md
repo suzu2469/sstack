@@ -1,6 +1,7 @@
 ---
 name: dmmf-fsharp
 description: >
+  Use when writing F# domain code. Enforces DMMF rules.
   This skill should be used whenever F# domain logic is designed, written, changed or reviewed:
   domain types, constrained types, workflows, validation, or business rules in an F# / .NET project.
   Trigger phrases include "ドメインモデル", "制約付きの型", "ワークフローを実装", "業務ロジック",
@@ -137,3 +138,5 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践す�
 ## 編集時の簡易チェック
 
 このプラグインは `.fs` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への `match` の `| _ ->` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。
+
+- **フックが動かない環境（Hermes Agent など）では**：ドメイン層のファイルを書いたら、このスキルのフォルダーから見て `../../hooks/scripts/check-dmmf-fsharp.sh` にあるスクリプトを、ファイルごとに手で流す：`printf '{"tool_input":{"file_path":"%s"}}' "<絶対パス>" | bash <このスキルのフォルダー>/../../hooks/scripts/check-dmmf-fsharp.sh`。何も出力しなければ問題なし、`"decision": "block"` の JSON が出たら、その `reason` が指摘。

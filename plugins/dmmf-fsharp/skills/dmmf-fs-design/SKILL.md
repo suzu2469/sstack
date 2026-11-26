@@ -1,6 +1,7 @@
 ---
 name: dmmf-fs-design
 description: >
+  Use to design F# workflow types first. DMMF, no impl.
   This skill should be used when the user wants to design a new domain workflow or use case in F#
   before implementing it, e.g. "/dmmf-fs-design", "ワークフローを設計して", "型から設計したい",
   "新しいユースケースのドメインモデルを考えて", "design the types for this workflow".

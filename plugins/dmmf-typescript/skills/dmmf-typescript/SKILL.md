@@ -1,6 +1,7 @@
 ---
 name: dmmf-typescript
 description: >
+  Use when writing TS domain code. Enforces DMMF rules.
   This skill should be used whenever TypeScript domain logic is designed, written, changed or reviewed:
   domain types, constrained types, workflows, validation, or business rules in a TypeScript / Node.js project.
   Trigger phrases include "ドメインモデル", "制約付きの型", "ワークフローを実装", "業務ロジック",
@@ -150,5 +151,7 @@ tsconfig の厳しい設定、ESLint のルール、dependency-cruiser の設定
 ## 編集時の簡易チェック
 
 このプラグインは `.ts` / `.tsx` ファイルの編集後に grep ベースの簡易チェックを行い、違反の疑いを伝えてくる。本当に違反なら直す。誤検出（string への `switch` の `default` など）で、その行に正当な理由がある場合は、行末に `// dmmf-ignore: 理由` と書いて対象外にしてよい。理由のない `dmmf-ignore` は書かない。プロジェクトに ESLint の設定があれば、そちらの結果を優先する。
+
+- **フックが動かない環境（Hermes Agent など）では**：domainのファイルを書いたら、このスキルのフォルダーから見て `../../hooks/scripts/check-dmmf-typescript.sh` にあるスクリプトを、ファイルごとに手で流す：`printf '{"tool_input":{"file_path":"%s"}}' "<絶対パス>" | bash <このスキルのフォルダー>/../../hooks/scripts/check-dmmf-typescript.sh`。何も出力しなければ問題なし、`"decision": "block"` の JSON が出たら、その `reason` が指摘。
 
 - スクリプトは `default` という語を switch の default として拾う。コンパニオンのメンバーに `default` という名前を付けない（`whenOmitted` など、意味のある名前にする）。`dmmf-ignore` で黙らせるより名前を変えるほうが読みやすい。
