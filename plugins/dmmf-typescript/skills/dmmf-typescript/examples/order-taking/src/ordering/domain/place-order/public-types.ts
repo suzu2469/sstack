@@ -1,15 +1,14 @@
 import type { Result } from "../../../lib/result";
-import type { Address, CustomerInfo } from "../common/compound-types";
+import type { Address } from "../common/compound-types";
+import type { PricedOrder } from "../common/order-lifecycle";
 import type {
   BillingAmount,
   EmailAddress,
   OrderId,
-  OrderLineId,
-  OrderQuantity,
   Price,
   ProductCode,
-  ValidationError,
 } from "../common/simple-types";
+import type { ValidationError } from "../../../shared-kernel/validation";
 
 // =====================================================================
 // 「注文を受け付ける」ワークフローの公開型
@@ -46,23 +45,9 @@ export type UnvalidatedOrder = {
   readonly lines: readonly UnvalidatedOrderLine[];
 };
 
-// ---- 価格計算済みの注文（イベントに載せるので公開） ----
+// ---- 価格計算済みの注文（common/order-lifecycle.ts にある。イベントに載せるので、ここからも公開する） ----
 
-export type PricedOrderLine = {
-  readonly orderLineId: OrderLineId;
-  readonly productCode: ProductCode;
-  readonly quantity: OrderQuantity;
-  readonly linePrice: Price;
-};
-
-export type PricedOrder = {
-  readonly orderId: OrderId;
-  readonly customerInfo: CustomerInfo;
-  readonly shippingAddress: Address;
-  readonly billingAddress: Address;
-  readonly amountToBill: BillingAmount;
-  readonly lines: readonly PricedOrderLine[];
-};
+export type { PricedOrder, PricedOrderLine } from "../common/order-lifecycle";
 
 // ---- 出力: ドメインイベント ----
 

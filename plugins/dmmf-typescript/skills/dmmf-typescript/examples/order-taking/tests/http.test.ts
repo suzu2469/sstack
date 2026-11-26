@@ -24,9 +24,9 @@ const orderForm = (emailAddress: string) => ({
 });
 
 describe("POST /orders", () => {
-  it("正しい注文なら契約の形のイベントを返す", async () => {
+  it("正しい注文なら 202 と契約の形のイベントを返す（在庫の引き当てはこの後イベントで行う）", async () => {
     const response = await post(orderForm("taro@example.com"));
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     expect(await response.json()).toEqual([
       {
         type: "OrderPlaced",
@@ -61,15 +61,46 @@ describe("POST /orders", () => {
 });
 
 describe("カタログ", () => {
-  it("登録した製品を読み取れる", async () => {
-    const put = await app.request("/products", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ productCode: "G999", name: "大きなギズモ", unitPrice: 8 }),
-    });
-    expect(put.status).toBe(204);
+  const admin = { "x-user-id": "admin-1", "x-role": "catalog-admin" };
+  const customer = { "x-user-id": "user-1" };
 
-    const get = await app.request("/products/G999");
-    expect(await get.json()).toEqual({ productCode: "G999", name: "大きなギズモ", unitPrice: 8 });
+  const request = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
+    app.request(path, {
+      method,
+      headers: { "content-type": "application/json", ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  it("カタログ管理者は製品を登録でき、非公開の製品は管理者にだけ見える", async () => {
+    const registered = await request("POST", "/products", admin, {
+      productCode: "W4321",
+      name: "新しいウィジェット",
+      unitPrice: 8,
+      publish: false,
+    });
+    expect(registered.status).toBe(201);
+    expect(await registered.json()).toEqual({
+      productCode: "W4321",
+      name: "新しいウィジェット",
+      unitPrice: 8,
+      isPublished: false,
+    });
+
+    expect((await request("GET", "/products/W4321", admin)).status).toBe(200);
+    expect((await request("GET", "/products/W4321", customer)).status).toBe(404);
+  });
+
+  it("顧客は製品を登録できない", async () => {
+    const response = await request("POST", "/products", customer, { productCode: "W4322", name: "x", unitPrice: 1 });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "NotAuthorized" });
+  });
+
+  it("見積もりは割引を計算して返す", async () => {
+    const response = await request("POST", "/products/quote", customer, {
+      lines: [{ productCode: "W1234", quantity: 100 }],
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ subtotal: 1000, discount: 50, total: 950 });
   });
 });

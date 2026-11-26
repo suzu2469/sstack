@@ -10,8 +10,8 @@ import {
   ProductCode,
   String50,
   ZipCode,
-  type ValidationError,
 } from "../common/simple-types";
+import type { ValidationError } from "../../../shared-kernel/validation";
 import type {
   AcknowledgeOrder,
   CreateEvents,

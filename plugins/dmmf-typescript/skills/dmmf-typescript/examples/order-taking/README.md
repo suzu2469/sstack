@@ -1,7 +1,9 @@
 # OrderTaking（TypeScript）— 『Domain Modeling Made Functional』の注文ワークフローのお手本
 
 本の第2部・第3部にある「注文を受け付ける（PlaceOrder）」ワークフローを、本の流儀のまま TypeScript で書いたものです。
-注文（ワークフローで作るコアドメイン）とカタログ（読み取りと単純な CRUD だけの補助的な領域）の2つのコンテキストがあり、どちらも同じ3層構成にしています。
+注文・カタログ・在庫の3つのコンテキストがあり、どれも同じ3層構成にしています。
+カタログは「製品の登録（コマンドのワークフロー）」「見積もり（クエリのワークフロー）」「製品一覧（ポリシーを通す薄いクエリ）」の3種類を示しています（ルール11）。
+注文を受け付けると在庫コンテキストが在庫を引き当て、その結果で注文が確定か取り消しに進みます。コンテキストをまたぐ更新は、アウトボックスとイベントで結果整合させています（ルール15）。
 コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
 ```sh
@@ -18,28 +20,37 @@ Result は依存を増やさないよう `src/lib/result.ts` に自前で書い�
 ```
 src/
   lib/                      純粋なライブラリ（Result、Brand）。業務の概念は置かない。どの層から使ってもよい
+  shared-kernel/            複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
+  messaging/                アウトボックスと配信の技術的な部品（業務の概念は置かない）
   ordering/
     contracts/              注文が外に公開する契約（イベントの DTO）
     domain/                 注文の純粋な型とワークフロー（業務ルールはここだけ）
-      common/               複数のワークフローで使う型（制約付きの単純型、複合型）
-      place-order/          ワークフロー。外には index.ts から公開するものだけを見せる
-    infrastructure/         外部サービス、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
+      common/               複数のワークフローで使う型（制約付きの単純型、複合型、注文の状態）
+      place-order/          注文を受け付ける。外には index.ts から公開するものだけを見せる
+      apply-stock-reservation/ 在庫の引き当て結果を注文に反映する
+    infrastructure/         外部サービス、他のコンテキストへの腐敗防止層、DTO の変換、保存、イベントの受け取り、組み立て、エンドポイント
   catalog/
-    contracts/              カタログが外に公開する契約（ProductSummary、CatalogQueries）
-    domain/                 カタログの業務ルールはまだないので空（ワークフローに格上げするときに使う）
-    infrastructure/         保存、読み取り、単純な CRUD、組み立て、エンドポイント
-  host/                     各コンテキストを組み立ててエンドポイントを登録するだけ
-tests/                      ワークフロー、プロパティベース、HTTP、依存の向きのテスト
+    contracts/              カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
+    domain/                 カタログの型、権限・公開範囲のポリシー、製品の登録・見積もりのワークフロー
+    infrastructure/         保存、薄いクエリ、DTO の変換、組み立て、エンドポイント
+  inventory/
+    contracts/              在庫が外に公開するイベント
+    domain/                 在庫の型とワークフロー（在庫の引き当て）
+    infrastructure/         保存、注文のイベントの受け取り（腐敗防止層）、組み立て
+  host/                     各コンテキストを組み立ててエンドポイントを登録し、アウトボックスの配信を始めるだけ
+tests/                      ワークフロー、プロパティベース、HTTP、コンテキストをまたぐ流れ、依存の向きのテスト
 ```
 
 依存の向き（`.dependency-cruiser.cjs` で検査）:
 
 | フォルダー | import してよいもの |
 |---|---|
-| `<ctx>/domain` | 自分の domain と `src/lib` だけ（npm パッケージや Node の組み込みモジュールも不可） |
+| `src/lib`、`src/shared-kernel` | `src/lib` だけ |
+| `src/messaging` | `src/lib` と npm パッケージだけ |
+| `<ctx>/domain` | 自分の domain と `src/lib`、`src/shared-kernel` だけ（npm パッケージや Node の組み込みモジュールも不可） |
 | `<ctx>/contracts` | 自分の contracts と `src/lib` だけ |
-| `<ctx>/infrastructure` | 自分の domain と contracts、他のコンテキストの contracts、npm パッケージ |
-| `host` | 各コンテキストの infrastructure |
+| `<ctx>/infrastructure` | 自分の domain と contracts、他のコンテキストの contracts、`src/lib`、`src/shared-kernel`、`src/messaging`、npm パッケージ |
+| `host` | 各コンテキストの infrastructure と `src/messaging` |
 
 ワークフローの `internal-types.ts` と `implementation.ts` は、そのフォルダーの外から import できません（`index.ts` 経由にする）。
 
@@ -57,11 +68,27 @@ tests/                      ワークフロー、プロパティベース、HTTP
 | `src/ordering/infrastructure/place-order/catalog-adapter.ts` | 腐敗防止層。カタログの `CatalogQueries` を注文の関数の型に変換 | 12 |
 | `src/ordering/infrastructure/place-order/external-services.ts` | 外部サービスの仮実装（住所確認、メール送信） | 7 |
 | `src/ordering/infrastructure/place-order/order-form-dto.ts`、`event-mapping.ts` | HTTP の入力 DTO（zod）と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
-| `src/catalog/contracts/index.ts` | カタログの公開契約（`ProductSummary`、`CatalogQueries`） | 12 |
-| `src/catalog/infrastructure/` | 読み取り（`product-queries.ts`）と単純な CRUD（`product-commands.ts`）、`catalog-module.ts` | 11 |
-| `src/host/app.ts` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
+| `src/shared-kernel/validation.ts` | `ValidationError` と、制約付きの型を作るヘルパー | 1, 13 |
+| `src/ordering/domain/common/order-lifecycle.ts` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
+| `src/ordering/domain/apply-stock-reservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
+| `src/ordering/infrastructure/place-order/place-order-service.ts` | 注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで | 15 |
+| `src/ordering/infrastructure/apply-stock-reservation/` | 在庫のイベントの受け取り（冪等）と腐敗防止層 | 12, 15 |
+| `src/ordering/infrastructure/ordering-database.ts` | 注文の DB の代わり（注文・アウトボックス・処理済みメッセージを1つのトランザクションで） | 15 |
+| `src/catalog/contracts/index.ts` | カタログの公開契約（`ProductSummary`、`CatalogQueries`、`ProductRegisteredDto`） | 12 |
+| `src/catalog/domain/common/product-access-policy.ts` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
+| `src/catalog/domain/register-product/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
+| `src/catalog/domain/quote-price/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
+| `src/catalog/infrastructure/product-queries.ts` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ。ただしポリシーは必ず通す | 11 |
+| `src/catalog/infrastructure/catalog-module.ts` | カタログの入口（`compose`、`mapEndpoints`）。登録したイベントを受けて保存する | 7, 14 |
+| `src/inventory/domain/reserve-stock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
+| `src/inventory/infrastructure/order-placed-handler.ts` | 注文の OrderPlaced の受け取り（冪等）と腐敗防止層 | 12, 15 |
+| `src/messaging/` | アウトボックス、配信（`dispatchAll`、`startOutboxRelay`）、ハンドラー | 15 |
+| `src/host/app.ts`、`main.ts` | 各コンテキストを組み立ててエンドポイントを登録し、アウトボックスの配信を始めるだけ | 14, 15 |
 | `tests/place-order.test.ts` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/simple-types.property.test.ts` | 制約付きの型のプロパティベーステスト（fast-check） | 1 |
+| `tests/catalog.test.ts` | カタログのワークフローとポリシーのテスト | 11 |
+| `tests/stock-reservation.test.ts` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
+| `tests/cross-context-flow.test.ts` | 注文 → 在庫 → 注文の流れ（確定、取り消し、重複配信、配信失敗の再試行）のテスト | 15 |
 | `tests/http.test.ts` | HTTP の入口から出口までのテスト（サーバーを起動せず `app.request` で呼ぶ） | 8 |
 | `tests/architecture.test.ts` | 依存の向きの検査 | 7, 12, 14 |
 
@@ -77,4 +104,4 @@ tests/                      ワークフロー、プロパティベース、HTTP
 
 - TypeScript は 6.0 系にしています。typescript-eslint がまだ TypeScript 7 に対応していないためです（作成時点）。対応したら上げてください。
 - 金額は本と同じ値を使うために `number` のままにしています。本番では整数の最小単位（円、セント）で持つか、decimal のライブラリを使ってください。
-- 作成時に `npm run check` と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。
+- 作成時に `npm run check`（型チェック、lint、依存の向き、36件のテスト）と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。

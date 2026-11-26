@@ -10,7 +10,7 @@ TypeScript の型は構造で比べられるので、`type OrderId = string` と
 declare const brand: unique symbol;
 export type Brand<T, Name extends string> = T & { readonly [brand]: Name };
 
-// simple-types.ts
+// simple-types.ts（ConstrainedType と ValidationError は src/shared-kernel/validation.ts）
 export type OrderId = Brand<string, "OrderId">;
 
 export const OrderId = {

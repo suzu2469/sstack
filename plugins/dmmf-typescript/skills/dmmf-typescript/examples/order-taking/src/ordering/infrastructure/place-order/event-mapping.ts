@@ -8,7 +8,8 @@ import {
   Price,
   ProductCode,
 } from "../../domain/common/simple-types";
-import type { PlaceOrderError, PlaceOrderEvent, PricedOrderLine } from "../../domain/place-order";
+import type { PricedOrderLine } from "../../domain/common/order-lifecycle";
+import type { PlaceOrderError, PlaceOrderEvent } from "../../domain/place-order";
 
 // ルール8: ドメイン型 → 公開契約（contracts）や応答 DTO への変換（常に成功する）。
 // contracts はドメインを import できないので、変換はここ（Infrastructure）に置く。

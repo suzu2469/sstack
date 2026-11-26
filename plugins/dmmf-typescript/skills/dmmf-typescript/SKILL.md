@@ -74,7 +74,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 
 ### 7. 副作用は端に寄せる（純粋なコア）
 - ドメイン層は純粋関数だけにする。DB、HTTP（`fetch`）、ファイル、`console`、現在時刻（`Date.now()`、`new Date()`）、乱数（`Math.random()`）、`crypto.randomUUID()`、環境変数（`process.env`）をドメインから直接使わない。
-- ドメインは npm パッケージや Node の組み込みモジュールを import しない。使ってよいのは自分の domain と `src/lib`（Result、Brand などの純粋なライブラリ）だけ。
+- ドメインは npm パッケージや Node の組み込みモジュールを import しない。使ってよいのは自分の domain と `src/lib`（Result、Brand などの純粋なライブラリ）、`src/shared-kernel`（ValidationError など、意味が完全に同じ小さな型）だけ。
 - 依存は関数の型で定義して引数で受け取る（`CheckProductCodeExists`、`GetProductPrice` など）。Infrastructure 層の合成ルート（`<context>-module.ts` の `compose`）で渡す。ドメインにクラス、DI コンテナ、デコレーターを持ち込まない。
 - I/O が必要な処理は「読み込み → 純粋なドメイン処理 → 書き込み」の順に並べる。
 
@@ -122,7 +122,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を TypeScript で�
 ### 14. フォルダー構成と依存の向き
 - 境界づけられたコンテキストごとに `src/<context>/contracts`、`src/<context>/domain`、`src/<context>/infrastructure` の3つのフォルダーを作り、`src/host` は各コンテキストの入口を呼ぶだけにする。
 - どのコンテキストも層の役割は同じにする。業務ルールは domain、薄いクエリ・I/O・腐敗防止層・DTO の変換・組み立て・エンドポイントは infrastructure、他のコンテキストへの公開は contracts。ワークフローを使わないコンテキストは domain が空なだけで、構成は変えない。
-- 依存の向き：domain と contracts は自分自身と `src/lib` 以外に依存しない。infrastructure は自分の domain と contracts、他のコンテキストの contracts、npm パッケージだけに依存する。host は各コンテキストの infrastructure だけに依存する。
+- 依存の向き：domain は自分自身と `src/lib`、`src/shared-kernel` 以外に依存しない。contracts は自分自身と `src/lib` 以外に依存しない。infrastructure は自分の domain と contracts、他のコンテキストの contracts、`src/lib`、`src/shared-kernel`、`src/messaging`、npm パッケージだけに依存する。host は各コンテキストの infrastructure と `src/messaging` だけに依存する。
 - 依存の向きは dependency-cruiser で検査し、テスト（`tests/architecture.test.ts`）からも実行する。フォルダー名の規則に沿っていれば、新しいコンテキストも自動で検査の対象になる。
 - コンテキストが大きくなったら、npm workspaces でコンテキストや層ごとのパッケージに分けてもよい。その場合も名前と依存の向きは同じにそろえる。
 - 詳細は `references/project-structure.md`。

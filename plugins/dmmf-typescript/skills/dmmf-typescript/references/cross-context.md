@@ -46,14 +46,13 @@ export type ProductSummary = { readonly productCode: string; readonly name: stri
 
 /** 公開する問い合わせ（関数のオブジェクト） */
 export type CatalogQueries = {
-  readonly findByCode: (productCode: string) => ProductSummary | undefined;
-  readonly listAll: () => readonly ProductSummary[];
+  /** 注文できる（公開中の）製品を探す */
+  readonly findOrderableByCode: (productCode: string) => ProductSummary | undefined;
 };
 
 // src/catalog/infrastructure/product-queries.ts — 実装はカタログ側
 export const createCatalogQueries = (store: ProductStore): CatalogQueries => ({
-  findByCode: findByCode(store),
-  listAll: listAll(store),
+  findOrderableByCode: (productCode) => { ... },   // 公開中の製品だけを返す（ポリシーを通す）
 });
 ```
 
@@ -64,7 +63,7 @@ export const createCatalogQueries = (store: ProductStore): CatalogQueries => ({
 export const checkProductCodeExists =
   (catalog: CatalogQueries): CheckProductCodeExists =>
   (productCode) =>
-    catalog.findByCode(ProductCode.value(productCode)) !== undefined;
+    catalog.findOrderableByCode(ProductCode.value(productCode)) !== undefined;
 
 export const getProductPrice = (catalog: CatalogQueries): GetProductPrice => (productCode) => { ... };
 

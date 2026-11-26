@@ -1,9 +1,11 @@
-// 依存の向きの検査（ルール7・12・14）。`npm run lint:deps` と tests/architecture.test.ts で使う。
+// 依存の向きの検査（ルール7・12・14・15）。`npm run lint:deps` と tests/architecture.test.ts で使う。
 //
-//   <ctx>/domain          → 自分の domain と src/lib だけ（フレームワーク、I/O、npm パッケージにも依存しない）
-//   <ctx>/contracts       → 自分の contracts と src/lib だけ
-//   <ctx>/infrastructure  → 自分の domain と contracts、他のコンテキストの contracts、npm パッケージ
-//   host                  → 各コンテキストの infrastructure だけ
+//   lib、shared-kernel    → lib だけ（業務の概念を持たない純粋なライブラリと、意味が完全に同じ小さな型）
+//   messaging             → lib と npm パッケージだけ（アウトボックスと配信の技術的な部品）
+//   <ctx>/domain          → 自分の domain と lib、shared-kernel だけ（フレームワーク、I/O、messaging にも依存しない）
+//   <ctx>/contracts       → 自分の contracts と lib だけ
+//   <ctx>/infrastructure  → 自分の domain と contracts、他のコンテキストの contracts、lib、shared-kernel、messaging、npm パッケージ
+//   host                  → 各コンテキストの infrastructure と messaging だけ
 //
 // 新しいコンテキストを足しても、フォルダー名が <ctx>/(contracts|domain|infrastructure) なら自動で対象になる。
 
@@ -19,10 +21,10 @@ module.exports = {
     },
     {
       name: "domain-only-own-domain-and-lib",
-      comment: "domain は自分のコンテキストの domain と src/lib だけに依存する（contracts、infrastructure、host、他のコンテキストは不可）",
+      comment: "domain は自分のコンテキストの domain と src/lib、src/shared-kernel だけに依存する（contracts、infrastructure、messaging、host、他のコンテキストは不可）",
       severity: "error",
       from: { path: "^src/([^/]+)/domain/" },
-      to: { path: "^src/", pathNot: ["^src/$1/domain/", "^src/lib/"] },
+      to: { path: "^src/", pathNot: ["^src/$1/domain/", "^src/lib/", "^src/shared-kernel/"] },
     },
     {
       name: "domain-common-not-workflows",
@@ -46,6 +48,20 @@ module.exports = {
       to: { path: "^src/[^/]+/domain/[^/]+/(internal-types|implementation)\\.ts$", pathNot: "^$1/" },
     },
     {
+      name: "shared-kernel-only-lib",
+      comment: "shared-kernel と lib は lib だけに依存する（どのコンテキストにも、npm パッケージにも依存しない）",
+      severity: "error",
+      from: { path: "^src/(lib|shared-kernel)/" },
+      to: { pathNot: ["^src/lib/", "^src/shared-kernel/"] },
+    },
+    {
+      name: "messaging-no-contexts",
+      comment: "messaging は技術的な部品なので、どのコンテキストにも shared-kernel にも依存しない",
+      severity: "error",
+      from: { path: "^src/messaging/" },
+      to: { path: "^src/", pathNot: ["^src/messaging/", "^src/lib/"] },
+    },
+    {
       name: "contracts-depend-on-nothing",
       comment: "contracts はどこにも依存しない（自分の contracts と src/lib だけ）。ドメイン型との変換は infrastructure に置く",
       severity: "error",
@@ -57,11 +73,11 @@ module.exports = {
       comment: "infrastructure が使ってよい他のコンテキストのものは contracts だけ（腐敗防止層でつなぐ）",
       severity: "error",
       from: { path: "^src/([^/]+)/infrastructure/" },
-      to: { path: "^src/", pathNot: ["^src/$1/", "^src/[^/]+/contracts/", "^src/lib/"] },
+      to: { path: "^src/", pathNot: ["^src/$1/", "^src/[^/]+/contracts/", "^src/lib/", "^src/shared-kernel/", "^src/messaging/"] },
     },
     {
       name: "host-only-infrastructure",
-      comment: "host は各コンテキストの infrastructure（compose と mapEndpoints）だけを使う",
+      comment: "host は各コンテキストの infrastructure（compose と mapEndpoints）と messaging だけを使う",
       severity: "error",
       from: { path: "^src/host/" },
       to: { path: "^src/[^/]+/(domain|contracts)/" },

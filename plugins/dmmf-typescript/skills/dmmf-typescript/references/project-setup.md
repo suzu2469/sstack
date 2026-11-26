@@ -52,12 +52,14 @@ domain の判定は `files: ["src/*/domain/**/*.ts"]` で行う。フォルダ�
 | 規則 | 内容 |
 |---|---|
 | `domain-no-packages` | domain は npm パッケージや Node の組み込みモジュールに依存しない |
-| `domain-only-own-domain-and-lib` | domain は自分の domain と `src/lib` だけに依存する |
+| `domain-only-own-domain-and-lib` | domain は自分の domain と `src/lib`、`src/shared-kernel` だけに依存する |
 | `domain-common-not-workflows` | `domain/common` は個々のワークフローに依存しない |
 | `workflow-internals-private`、`...-across-workflows` | ワークフローの `internal-types.ts` と `implementation.ts` をフォルダーの外から import しない |
+| `shared-kernel-only-lib` | `src/lib` と `src/shared-kernel` は `src/lib` だけに依存する |
+| `messaging-no-contexts` | `src/messaging` はどのコンテキストにも依存しない |
 | `contracts-depend-on-nothing` | contracts は自分の contracts と `src/lib` だけに依存する |
 | `infrastructure-only-other-contracts` | infrastructure が使ってよい他のコンテキストのものは contracts だけ |
-| `host-only-infrastructure` | host は各コンテキストの infrastructure だけを使う |
+| `host-only-infrastructure` | host は各コンテキストの infrastructure と `src/messaging` だけを使う |
 | `no-circular`、`not-to-unresolvable` | 循環参照と、解決できない import |
 
 `npm run lint:deps`（`depcruise src --config .dependency-cruiser.cjs`）で実行する。

@@ -1,6 +1,7 @@
 import type { Result } from "../../../lib/result";
 import type { Address, CustomerInfo } from "../common/compound-types";
-import type { OrderId, OrderLineId, OrderQuantity, ProductCode, ValidationError } from "../common/simple-types";
+import type { OrderId, OrderLineId, OrderQuantity, ProductCode } from "../common/simple-types";
+import type { ValidationError } from "../../../shared-kernel/validation";
 import type {
   CheckAddressExists,
   CheckProductCodeExists,

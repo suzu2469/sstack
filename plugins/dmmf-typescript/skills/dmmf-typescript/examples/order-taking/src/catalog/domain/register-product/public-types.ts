@@ -1,0 +1,37 @@
+import type { Result } from "../../../lib/result";
+import type { ValidationError } from "../../../shared-kernel/validation";
+import type { Actor, Product } from "../common/catalog-types";
+import type { CatalogProductCode } from "../common/simple-types";
+
+// =====================================================================
+// 「製品を登録する」ワークフロー（コマンド）
+// 以前は「入力を検証して保存するだけの CRUD」だったが、実際には
+// 権限の確認・重複の確認・登録したことを他に知らせるイベントがあるので、ワークフローにした（ルール11）。
+// =====================================================================
+
+// ---- 入力 ----
+export type UnvalidatedProduct = {
+  readonly productCode: string;
+  readonly name: string;
+  readonly unitPrice: number;
+  readonly publish: boolean;
+};
+
+/** コマンドには「誰が操作したか」を含める。権限の判定はワークフローの中で行う */
+export type RegisterProductCommand = { readonly actor: Actor; readonly product: UnvalidatedProduct };
+
+// ---- 出力: イベント ----
+export type ProductRegistered = { readonly kind: "ProductRegistered"; readonly product: Product };
+
+// ---- エラー ----
+export type RegisterProductError =
+  | { readonly kind: "NotAuthorized"; readonly reason: string }
+  | { readonly kind: "Validation"; readonly error: ValidationError }
+  | { readonly kind: "DuplicateProductCode"; readonly productCode: CatalogProductCode };
+
+// ---- 依存（I/O） ----
+export type ProductCodeExists = (productCode: CatalogProductCode) => boolean;
+
+// ---- ワークフロー本体 ----
+// 保存はワークフローの外（infrastructure）でイベントを受けて行う（読み込み → 純粋な処理 → 書き込み）
+export type RegisterProductWorkflow = (command: RegisterProductCommand) => Result<ProductRegistered, RegisterProductError>;

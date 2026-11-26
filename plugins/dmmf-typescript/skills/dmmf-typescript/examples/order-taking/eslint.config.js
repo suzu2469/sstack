@@ -53,8 +53,8 @@ export default tseslint.config(
     },
   },
   {
-    // ドメイン層だけに適用するルール（ルール1・3・6・7・10）
-    files: ["src/*/domain/**/*.ts"],
+    // ドメイン層と共有カーネルだけに適用するルール（ルール1・3・6・7・10）
+    files: ["src/*/domain/**/*.ts", "src/shared-kernel/**/*.ts"],
     plugins: { functional },
     rules: {
       "no-restricted-syntax": ["error", ...domainRestrictedSyntax],

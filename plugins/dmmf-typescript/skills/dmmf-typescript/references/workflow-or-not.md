@@ -1,8 +1,8 @@
 # ワークフローにするか、しないか（ルール11）
 
 判断は「その処理にどれだけ業務ルールがあるか」で決める。**コマンドかクエリかは出発点（初期値）であって、結論ではない。**
-このページのコード例は、お手本の `src/lib/result.ts`（`ok`、`err`、`mapError`、`traverse`）を使い、お手本と同じく `if (!x.ok) return x;` で早期リターンする書き方にしている。
-※ 同梱のお手本（`examples/order-taking/`）のカタログは、まだこのルールに合わせて更新していない（製品の登録が CRUD のまま）。新しいコードはこのページに従う。
+実物は `examples/order-taking/src/catalog/domain/` と `src/catalog/infrastructure/product-queries.ts`。
+コード例は、お手本の `src/lib/result.ts`（`ok`、`err`、`mapError`、`traverse`）を使い、`if (!x.ok) return x;` で早期リターンする書き方にしている。
 
 ## 判断のしかた
 
@@ -25,24 +25,24 @@
 ワークフローにしないのは、本当にルールが何もない場合だけ。
 
 ```ts
-// 例: 以前は「検証して保存するだけ」の CRUD だった製品登録をワークフローにする
-type RegisterProductCommand = { readonly actor: Actor; readonly product: UnvalidatedProduct };
+// src/catalog/domain/register-product — 以前は「検証して保存するだけ」の CRUD だったものをワークフローにした
+export type RegisterProductCommand = { readonly actor: Actor; readonly product: UnvalidatedProduct };
 
-type RegisterProductError =
+export type RegisterProductError =
   | { readonly kind: "NotAuthorized"; readonly reason: string }
   | { readonly kind: "Validation"; readonly error: ValidationError }
-  | { readonly kind: "DuplicateProductCode"; readonly productCode: string };
+  | { readonly kind: "DuplicateProductCode"; readonly productCode: CatalogProductCode };
 
 export const registerProduct =
   (productCodeExists: ProductCodeExists): RegisterProductWorkflow =>
   (command) => {
-    const authorized = authorize(command.actor);                     // 業務上の権限
+    const authorized = authorize(command.actor);                    // 業務上の権限
     if (!authorized.ok) return authorized;
     const product = mapError(toValidationError)(validateProduct(command.product));
     if (!product.ok) return product;
-    const unique = ensureUnique(productCodeExists, product.value);   // 周辺のデータから見た判定
+    const unique = ensureUnique(productCodeExists, product.value);  // 周辺のデータから見た判定
     if (!unique.ok) return unique;
-    return ok({ kind: "ProductRegistered", product: product.value } as const);   // イベント。保存は外で行う
+    return ok({ kind: "ProductRegistered", product: unique.value }); // イベント。保存は外で行う
   };
 ```
 
@@ -57,24 +57,24 @@ export const registerProduct =
 クエリのワークフローの形は、コマンドとほぼ同じ。違いは、出力がイベントではなく読み取りの結果であることと、状態を変えないこと。
 
 ```ts
-// 例: クエリだが、検証・可視性・割引のルールがあるのでワークフローにする
-type QuotePriceQuery = { readonly actor: Actor; readonly lines: readonly UnvalidatedQuoteLine[] };
+// src/catalog/domain/quote-price — クエリだが、検証・可視性・割引のルールがあるのでワークフロー
+export type QuotePriceQuery = { readonly actor: Actor; readonly lines: readonly UnvalidatedQuoteLine[] };
 
-type QuotePriceError =
+export type QuotePriceError =
   | { readonly kind: "Validation"; readonly error: ValidationError }
   | { readonly kind: "ProductNotFound"; readonly productCode: string };
 
-type FindProduct = (code: CatalogProductCode) => Product | undefined;   // 依存（読み込み）
-type QuotePriceWorkflow = (query: QuotePriceQuery) => Result<PriceQuote, QuotePriceError>;
+export type FindProduct = (productCode: CatalogProductCode) => Product | undefined;   // 依存（読み込み）
+export type QuotePriceWorkflow = (query: QuotePriceQuery) => Result<PriceQuote, QuotePriceError>;
 
 export const quotePrice =
   (findProduct: FindProduct): QuotePriceWorkflow =>
   (query) => {
-    const notEmpty = ensureNotEmpty(query.lines);
-    if (!notEmpty.ok) return notEmpty;
-    const lines = traverse(query.lines, (line) => priceLine(findProduct, query.actor, line));
+    const lines = ensureNotEmpty(query.lines);
     if (!lines.ok) return lines;
-    return ok(createQuote(lines.value));   // 小計が 1000 以上なら 5% 引き
+    const quoteLines = traverse(lines.value, priceLine(findProduct, query.actor));
+    if (!quoteLines.ok) return quoteLines;
+    return ok(createQuote(quoteLines.value));   // 小計が 1000 以上なら 5% 引き
   };
 ```
 
@@ -88,14 +88,18 @@ export const quotePrice =
 - 画面向けのクエリは操作している人（`actor`）を必ず受け取り、ポリシーを通さずにデータを返す入口を作らない。
 
 ```ts
-// domain: ポリシーはドメインの純粋関数
-export const canView = (actor: Actor, visibility: ProductVisibility): boolean => ...;
+// src/catalog/domain/common/product-access-policy.ts — ポリシーはドメインの純粋関数
+export const ProductAccessPolicy = {
+  canView: (actor: Actor, visibility: ProductVisibility): boolean => { ... },
+} as const;
 
-// infrastructure: 薄いクエリでもポリシーは必ず通す
+// src/catalog/infrastructure/product-queries.ts — 薄いクエリでもポリシーは必ず通す
+const canView = (actor: Actor) => (record: ProductRecord) => ProductAccessPolicy.canView(actor, toVisibility(record));
+
 export const listFor =
   (store: ProductStore) =>
   (actor: Actor): readonly ProductListItemDto[] =>
-    store.all().filter((record) => canView(actor, toVisibility(record))).map(toListItem);
+    store.all().filter(canView(actor));
 ```
 
 - 画面のために複数のコンテキストの情報を合わせたいときは、画面用の BFF やクエリ専用の層で、各コンテキストの contracts のクエリ結果を組み合わせる。ドメインのワークフロー同士をつながない。

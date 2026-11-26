@@ -11,14 +11,14 @@ import type { CheckProductCodeExists, GetProductPrice } from "../../domain/place
 export const checkProductCodeExists =
   (catalog: CatalogQueries): CheckProductCodeExists =>
   (productCode) =>
-    catalog.findByCode(ProductCode.value(productCode)) !== undefined;
+    catalog.findOrderableByCode(ProductCode.value(productCode)) !== undefined;
 
 // 注文のドメインは「存在確認済みの製品の価格」を要求しているので、ここでの失敗はプログラミングエラー（例外でよい）
 export const getProductPrice =
   (catalog: CatalogQueries): GetProductPrice =>
   (productCode) => {
     const code = ProductCode.value(productCode);
-    const product = catalog.findByCode(code);
+    const product = catalog.findOrderableByCode(code);
     if (product === undefined) throw new Error(`存在確認済みのはずの製品が見つかりません: ${code}`);
 
     const price = Price.create("Price", product.unitPrice);

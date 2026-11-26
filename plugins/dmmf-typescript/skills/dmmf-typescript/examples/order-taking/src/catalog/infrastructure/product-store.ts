@@ -1,28 +1,34 @@
-import type { ProductSummary } from "../contracts";
+/** 保存形式（本番では DB のテーブル）。ドメイン型ではない */
+export type ProductRecord = {
+  readonly productCode: string;
+  readonly name: string;
+  readonly unitPrice: number;
+  readonly isPublished: boolean;
+};
 
 /**
  * 保存先（本番では DB）。
- * カタログは単純な CRUD なので、ドメイン型を作らずに保存データをそのまま扱う。
- * Infrastructure なので、クラスや可変な Map を使ってよい（ルール10はドメインだけに適用する）。
+ * infrastructure なので、クラスや可変な Map を使ってよい（ルール10はドメインだけに適用する）。
  */
 export class ProductStore {
-  private readonly products = new Map<string, ProductSummary>(
+  private readonly products = new Map<string, ProductRecord>(
     [
-      { productCode: "W1234", name: "ウィジェット（小）", unitPrice: 10 },
-      { productCode: "W5678", name: "ウィジェット（大）", unitPrice: 25 },
-      { productCode: "G123", name: "ギズモ", unitPrice: 3.5 },
+      { productCode: "W1234", name: "ウィジェット（小）", unitPrice: 10, isPublished: true },
+      { productCode: "W5678", name: "ウィジェット（大）", unitPrice: 25, isPublished: true },
+      { productCode: "G123", name: "ギズモ", unitPrice: 3.5, isPublished: true },
+      { productCode: "G999", name: "ギズモ（発売前）", unitPrice: 50, isPublished: false },
     ].map((product) => [product.productCode, product]),
   );
 
-  find(productCode: string): ProductSummary | undefined {
+  find(productCode: string): ProductRecord | undefined {
     return this.products.get(productCode);
   }
 
-  all(): readonly ProductSummary[] {
+  all(): readonly ProductRecord[] {
     return [...this.products.values()].sort((a, b) => a.productCode.localeCompare(b.productCode));
   }
 
-  save(product: ProductSummary): void {
+  save(product: ProductRecord): void {
     this.products.set(product.productCode, product);
   }
 }

@@ -73,10 +73,10 @@
 
 ## 14. フォルダー構成と依存の向き
 - [ ] コンテキストごとに `contracts`、`domain`、`infrastructure` があり、どのコンテキストも層の役割が同じ
-- [ ] domain と contracts が、自分自身と `src/lib` 以外に依存していない
-- [ ] infrastructure が、自分の domain と contracts、他のコンテキストの contracts だけに依存している
+- [ ] domain が自分自身と `src/lib`、`src/shared-kernel` 以外に依存せず、contracts が自分自身と `src/lib` 以外に依存していない
+- [ ] infrastructure が、自分の domain と contracts、他のコンテキストの contracts、`src/lib`、`src/shared-kernel`、`src/messaging` だけに依存している
 - [ ] host が各コンテキストの `compose` と `mapEndpoints` を呼ぶだけで、ロジックや組み立てを直接書いていない
-- [ ] `src/lib` に業務の概念が入っていない
+- [ ] `src/lib` と `src/messaging` に業務の概念が入っておらず、`src/shared-kernel` には意味が完全に同じ小さな型だけがある
 - [ ] dependency-cruiser の検査が通り、テストからも実行されている
 
 ## 15. ドメインをまたぐ更新

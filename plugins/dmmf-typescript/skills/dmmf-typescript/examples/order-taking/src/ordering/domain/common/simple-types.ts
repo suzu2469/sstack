@@ -1,67 +1,11 @@
 import type { Brand } from "../../../lib/brand";
-import { err, map, ok, type Result } from "../../../lib/result";
+import { map, ok, type Result } from "../../../lib/result";
+import { ConstrainedType, type ValidationError } from "../../../shared-kernel/validation";
 
 // ルール1: プリミティブを裸で使わず、制約付きの型で包む。
 // - 型はブランド型にする（Brand<string, "OrderId"> など）。ただの string を渡すとコンパイルエラーになる
 // - 型と同じ名前の定数（コンパニオン）に create（Result を返す）と value を置く
 // - ブランド型へのキャスト（as）は、このファイル（simple-types.ts）の create の中だけで行う
-
-export type ValidationError = { readonly fieldName: string; readonly message: string };
-
-/** 制約付きの型を作るための共通ヘルパー。ctor にはブランド型へのキャストを渡す */
-const ConstrainedType = {
-  fail: (fieldName: string, message: string): Result<never, ValidationError> =>
-    err({ fieldName, message }),
-
-  createString: <T>(
-    fieldName: string,
-    ctor: (value: string) => T,
-    maxLength: number,
-    input: string,
-  ): Result<T, ValidationError> => {
-    if (input.trim() === "") return ConstrainedType.fail(fieldName, "必須です");
-    if (input.length > maxLength)
-      return ConstrainedType.fail(fieldName, `${maxLength}文字以内で入力してください`);
-    return ok(ctor(input));
-  },
-
-  createLike: <T>(
-    fieldName: string,
-    ctor: (value: string) => T,
-    pattern: RegExp,
-    input: string,
-  ): Result<T, ValidationError> => {
-    if (input.trim() === "") return ConstrainedType.fail(fieldName, "必須です");
-    if (!pattern.test(input))
-      return ConstrainedType.fail(fieldName, `形式が正しくありません: '${input}'`);
-    return ok(ctor(input));
-  },
-
-  createInt: <T>(
-    fieldName: string,
-    ctor: (value: number) => T,
-    minValue: number,
-    maxValue: number,
-    input: number,
-  ): Result<T, ValidationError> => {
-    if (!Number.isInteger(input)) return ConstrainedType.fail(fieldName, "整数で入力してください");
-    if (input < minValue || input > maxValue)
-      return ConstrainedType.fail(fieldName, `${minValue}〜${maxValue}の範囲で入力してください`);
-    return ok(ctor(input));
-  },
-
-  createNumber: <T>(
-    fieldName: string,
-    ctor: (value: number) => T,
-    minValue: number,
-    maxValue: number,
-    input: number,
-  ): Result<T, ValidationError> => {
-    if (!Number.isFinite(input) || input < minValue || input > maxValue)
-      return ConstrainedType.fail(fieldName, `${minValue}〜${maxValue}の範囲で入力してください`);
-    return ok(ctor(input));
-  },
-} as const;
 
 /** 最大50文字の空でない文字列 */
 export type String50 = Brand<string, "String50">;
