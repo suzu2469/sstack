@@ -34,6 +34,9 @@ type RegisterProductError =
 // ---- 依存（I/O） ----
 type ProductCodeExists = CatalogProductCode -> bool
 
+/// 登録した製品を保存する
+type SaveProduct = Product -> Async<unit>
+
 // ---- ワークフロー本体 ----
-// 保存はワークフローの外（Infrastructure）でイベントを受けて行う（読み込み → 純粋な処理 → 書き込み）
-type RegisterProductWorkflow = RegisterProductCommand -> Result<ProductRegistered, RegisterProductError>
+// 読み込み（重複の確認）→ 判断 → 保存 までをワークフローが行う（ルール7）
+type RegisterProductWorkflow = RegisterProductCommand -> Async<Result<ProductRegistered, RegisterProductError>>

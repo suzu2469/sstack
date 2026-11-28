@@ -17,7 +17,7 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、F# でコー�
 1. 新しいワークフローは `/dmmf-fs-design <説明>` で型から設計し、内容を確認してから実装を頼む
 2. 実装後やコミット前に `/dmmf-fs-review` でレビューする
 3. コンテキストごとに Contracts / Domain / Infrastructure の3つのプロジェクトをそろえる（`skills/dmmf-fsharp/references/project-structure.md`）
-4. コマンドは原則ワークフロー、クエリもルールがあればワークフローにする（薄いクエリでもポリシーは必ず通す）。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-fsharp/references/workflow-or-not.md`、`cross-context.md`）
+4. コマンドは原則ワークフロー、クエリもルールがあればワークフローにする（薄いクエリも Domain に置き、ポリシーは必ず通す）。ワークフローは保存まで行い、Infrastructure には依存の実装と変換だけを書く。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-fsharp/references/workflow-or-not.md`、`cross-context.md`）
 5. 1つのリクエストで複数のコンテキストを更新するときは、イベントとアウトボックスで伝える（`skills/dmmf-fsharp/references/cross-context-updates.md`）
 6. ルールをビルドでも強制したい場合は、`skills/dmmf-fsharp/references/project-setup.md` の設定（網羅漏れをエラーに、アーキテクチャテスト）をプロジェクトに入れる
 

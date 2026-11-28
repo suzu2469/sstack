@@ -3,12 +3,12 @@
 module Inventory.Infrastructure.InventoryModule
 
 open Messaging
-open Inventory.Domain.Common
 open Inventory.Domain.ReserveStock
 
 /// 在庫コンテキストを組み立てた結果
 type InventoryServices =
     { Database: InventoryDatabase
+      /// 在庫を引き当てる（1回の呼び出しが1つのトランザクション）
       ReserveStock: ReserveStockWorkflow
       /// アウトボックス（配信の対象）
       Outbox: OutboxSource
@@ -16,16 +16,14 @@ type InventoryServices =
       Handlers: MessageHandler list }
 
 /// 合成ルート（ルール7）: ワークフローに依存（I/O）を部分適用して組み立てる
-let compose () : InventoryServices =
+let compose (log: string -> unit) : InventoryServices =
     let database = InventoryDatabase() // 本番では DB 接続
 
-    let reserveStock =
-        Implementation.reserveStock (fun code ->
-            match StockQuantity.create "Stock" (database.AvailableOf(StockProductCode.value code)) with
-            | Ok quantity -> quantity
-            | Error error -> failwith $"保存されている在庫数が不正です: %A{error}")
+    // 読み込みから保存までを1つのトランザクションにするため、トランザクションごとに依存を渡して組み立てる
+    let reserveStockIn: OrderPlacedHandler.ReserveStockIn =
+        fun tx -> Implementation.reserveStock (StockStorage.getAvailableStock tx) (StockStorage.saveStockReservation tx)
 
     { Database = database
-      ReserveStock = reserveStock
+      ReserveStock = fun command -> database.Transaction(fun tx -> reserveStockIn tx command)
       Outbox = database.Outbox
-      Handlers = [ OrderPlacedHandler.create database reserveStock ] }
+      Handlers = [ OrderPlacedHandler.create database reserveStockIn log ] }

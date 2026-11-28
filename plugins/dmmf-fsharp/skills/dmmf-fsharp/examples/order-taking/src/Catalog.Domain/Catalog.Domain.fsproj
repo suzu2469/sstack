@@ -5,11 +5,13 @@
     - RegisterProduct: 製品の登録（コマンドのワークフロー。権限の確認、重複の確認、イベント）
     - QuotePrice:      見積もり（クエリだが、検証・可視性・割引のルールがあるのでワークフロー）
     - ProductAccessPolicy: 誰が何を見てよいか、誰が何をしてよいか（薄いクエリからも必ず使う）
+    - ProductQueries:  薄いクエリ（読み込みを受け取り、ポリシーで絞り込む小さな関数）
   -->
 
   <ItemGroup>
     <Compile Include="Common/CatalogTypes.fs" />
     <Compile Include="Common/ProductAccessPolicy.fs" />
+    <Compile Include="ProductQueries.fs" />
     <Compile Include="RegisterProduct/PublicTypes.fs" />
     <Compile Include="RegisterProduct/Implementation.fs" />
     <Compile Include="QuotePrice/PublicTypes.fs" />

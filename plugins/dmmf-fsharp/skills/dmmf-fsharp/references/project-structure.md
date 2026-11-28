@@ -11,14 +11,14 @@ src/
   Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない。ルール15）
   SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO など）
-  Ordering.Domain/           注文の純粋な型とワークフロー
-  Ordering.Infrastructure/   注文の I/O、薄いクエリ、腐敗防止層、DTO の変換、組み立て、エンドポイント
+  Ordering.Domain/           注文の型とワークフロー（読み込み → 判断 → 保存まで。I/O は依存の関数を通す）
+  Ordering.Infrastructure/   依存の実装（OrderStorage など）、腐敗防止層、DTO の変換、組み立て、エンドポイント
   Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries）
-  Catalog.Domain/            カタログの型、ワークフロー（製品の登録、見積もり）、権限・公開範囲のポリシー
-  Catalog.Infrastructure/    カタログの I/O、薄いクエリ、DTO の変換、組み立て、エンドポイント
+  Catalog.Domain/            カタログの型、ワークフロー（製品の登録、見積もり）、薄いクエリ（ProductQueries）、権限・公開範囲のポリシー
+  Catalog.Infrastructure/    保存・読み込みの実装、DTO の変換、組み立て、エンドポイント
   Inventory.Contracts/       在庫が外に公開する契約（StockReservedDto など）
   Inventory.Domain/          在庫の型とワークフロー（ReserveStock）
-  Inventory.Infrastructure/  在庫の保存、注文のイベントの受け取り（腐敗防止層）、組み立て
+  Inventory.Infrastructure/  保存・読み込みの実装、注文のイベントの受け取り（腐敗防止層）、組み立て
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 ```
 
@@ -43,11 +43,11 @@ F# のプロジェクトにはソースファイルが1つ以上必要なので�
 
 | 置くもの | 層 |
 |---|---|
-| 業務ルール（制約付きの型、状態ごとの型、コマンドとルールのあるクエリのワークフロー、ワークフローの依存の関数の型、権限・公開範囲のポリシー） | Domain |
-| 薄いクエリ（見てよいものを絞り込んで返すだけ。判定はドメインのポリシーで行う）（ルール11） | Infrastructure |
-| DB、外部 API、メール送信などの I/O | Infrastructure |
+| アプリケーションの振る舞い（制約付きの型、状態ごとの型、コマンドとルールのあるクエリのワークフロー、ワークフローの依存の関数の型、権限・公開範囲のポリシー）。ワークフローは読み込み → 判断 → 保存までを行う（ルール7） | Domain |
+| 薄いクエリ（見てよいものを絞り込んで返すだけ。読み込みを受け取る小さな関数。判定はドメインのポリシーで行う）（ルール11） | Domain |
+| 依存の関数の実装（DB の読み書き、外部 API、メール送信などの I/O）。「どう読み書きするか」だけで、何をいつ保存するかは書かない | Infrastructure |
 | 他のコンテキストへの腐敗防止層（ルール12） | 使う側の Infrastructure |
-| 他のコンテキストのイベントを受け取るハンドラー、アウトボックスへの記録、処理済みメッセージの記録（ルール15） | Infrastructure（技術的な部品は `Messaging`） |
+| 他のコンテキストのイベントを受け取るハンドラー（変換・トランザクションの開始・重複の除外・ワークフローの呼び出しだけ）、アウトボックスへの記録、処理済みメッセージの記録（ルール15） | Infrastructure（技術的な部品は `Messaging`） |
 | HTTP の入力・出力 DTO と、ドメイン型との変換（ルール8） | Infrastructure |
 | 組み立て（`compose`：依存の部分適用）とエンドポイント（`mapEndpoints`） | Infrastructure の `<Context>Module.fs` |
 | 他のコンテキストに公開する DTO・関数のレコード・イベント | Contracts |

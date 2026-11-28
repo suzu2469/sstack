@@ -9,7 +9,8 @@
   <ItemGroup>
     <Compile Include="ProductStore.fs" />
     <Compile Include="ProductMapping.fs" />
-    <Compile Include="ProductQueries.fs" />
+    <Compile Include="ProductStorage.fs" />
+    <Compile Include="CatalogContract.fs" />
     <Compile Include="ActorResolver.fs" />
     <Compile Include="CatalogHttpDtos.fs" />
     <Compile Include="CatalogModule.fs" />

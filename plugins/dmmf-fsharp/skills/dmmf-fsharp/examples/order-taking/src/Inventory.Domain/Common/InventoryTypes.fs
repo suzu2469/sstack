@@ -28,6 +28,10 @@ module StockQuantity =
     /// 在庫（available）が、必要な数量（required）に足りないか
     let isShortOf (required: StockQuantity) (available: StockQuantity) = value available < value required
 
+    /// 引き当てた後の在庫。足りることを isShortOf で確かめてから呼ぶ（足りなければ 0）
+    let remainingAfter (reserved: StockQuantity) (available: StockQuantity) =
+        StockQuantity(max (value available - value reserved) 0m)
+
 /// 引き当ての対象の注文（注文コンテキストの OrderId を、在庫の言葉で表したもの）
 type OrderReference = private OrderReference of string
 

@@ -1,5 +1,5 @@
 /// 誰が何を見てよいか、誰が何をしてよいかのポリシー（純粋関数）。
-/// ワークフローだけでなく、薄いクエリ（Infrastructure の ProductQueries）からも必ずこれを通す（ルール11）。
+/// ワークフローだけでなく、薄いクエリ（ProductQueries.fs）からも必ずこれを通す（ルール11）。
 module Catalog.Domain.Common.ProductAccessPolicy
 
 /// 公開中の製品は誰でも見られる。非公開の製品はカタログ管理者だけが見られる

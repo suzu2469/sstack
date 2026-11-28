@@ -26,10 +26,10 @@ let toRecord (product: Product) : ProductRecord =
       UnitPrice = UnitPrice.value product.UnitPrice
       IsPublished = ProductAccessPolicy.isOrderable product.Visibility }
 
-let toSummary (record: ProductRecord) : ProductSummary =
-    { ProductSummary.ProductCode = record.ProductCode
-      Name = record.Name
-      UnitPrice = record.UnitPrice }
+let toSummary (product: Product) : ProductSummary =
+    { ProductSummary.ProductCode = CatalogProductCode.value product.Code
+      Name = ProductName.value product.Name
+      UnitPrice = UnitPrice.value product.UnitPrice }
 
 let toContract (registered: ProductRegistered) : ProductRegisteredDto =
     let product = toRecord registered.Product

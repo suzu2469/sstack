@@ -6,6 +6,7 @@ open Ordering.Domain.Common
 // 「在庫の引き当て結果を注文に反映する」ワークフロー（コマンド）
 // 在庫コンテキストのイベントを受けて動く（ルール15）。
 // 在庫のイベントは腐敗防止層（Infrastructure）で、注文の言葉（StockReservationOutcome）に変換されてから届く。
+// 読み込み（注文の今の状態）→ 判断（確定か取り消しか）→ 保存 までをワークフローが行う（ルール7）。
 // =====================================================================
 
 // ---- 入力 ----
@@ -13,10 +14,11 @@ type StockReservationOutcome =
     | StockWasReserved of OrderId
     | StockWasShort of OrderId * shortProducts: ProductCode list
 
-/// 現在の注文の状態は、ワークフローの外で読み込んで値として渡す（読み込み → 純粋な処理 → 書き込み）
-type ApplyStockReservationCommand =
-    { CurrentState: OrderState
-      Outcome: StockReservationOutcome }
+module StockReservationOutcome =
+    let orderId (outcome: StockReservationOutcome) : OrderId =
+        match outcome with
+        | StockWasReserved orderId
+        | StockWasShort(orderId, _) -> orderId
 
 // ---- 出力: イベント ----
 type ApplyStockReservationEvent =
@@ -24,9 +26,21 @@ type ApplyStockReservationEvent =
     | OrderCancelled of PricedOrder * shortProducts: ProductCode list
 
 // ---- エラー ----
-/// すでに確定・取り消し済みの注文に結果が届いた（同じイベントの重複配信など）
-type OrderAlreadyResolved = OrderAlreadyResolved of OrderId
+type ApplyStockReservationError =
+    /// 注文が見つからない
+    | OrderNotFound of OrderId
+    /// すでに確定・取り消し済みの注文に結果が届いた（同じ注文に結果が2回届いた場合など）
+    | OrderAlreadyResolved of OrderId
+
+// ---- 依存（I/O） ----
+
+/// 注文の今の状態を読み込む
+type FindOrder = OrderId -> Async<OrderState option>
+
+/// 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。
+/// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する）。
+type SaveResolvedOrder = OrderState -> ApplyStockReservationEvent -> Async<unit>
 
 // ---- ワークフロー本体 ----
 type ApplyStockReservationWorkflow =
-    ApplyStockReservationCommand -> Result<ApplyStockReservationEvent, OrderAlreadyResolved>
+    StockReservationOutcome -> Async<Result<ApplyStockReservationEvent, ApplyStockReservationError>>

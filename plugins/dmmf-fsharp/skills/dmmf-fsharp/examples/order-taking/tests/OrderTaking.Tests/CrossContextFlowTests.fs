@@ -20,8 +20,8 @@ type private TestSystem =
 let private createSystem () : TestSystem =
     let catalog = Catalog.Infrastructure.CatalogModule.compose ()
 
-    { Ordering = OrderingModule.compose catalog.Queries
-      Inventory = InventoryModule.compose () }
+    { Ordering = OrderingModule.compose catalog.Queries ignore
+      Inventory = InventoryModule.compose ignore }
 
 let private placeOrder (system: TestSystem) orderId productCode quantity =
     let address =
@@ -109,3 +109,42 @@ let ``同じイベントが2回届いても在庫は1回しか減らない`` () 
     match orderOf system "ORDER-3" with
     | Confirmed _ -> ()
     | other -> failwith $"確定のままのはずでした: %A{other}"
+
+[<Fact>]
+let ``ワークフローの保存で障害が起きたら_処理済みの記録も取り消され_もう一度配信される`` () =
+    let system = createSystem ()
+    placeOrder system "ORDER-5" "W1234" 2m
+
+    // 注文側の「確定の保存」だけが失敗するハンドラーを、本物と同じ部品で組み立てる
+    let failingSave: Ordering.Domain.ApplyStockReservation.SaveResolvedOrder =
+        fun _ _ -> async { return failwith "一時的な障害" }
+
+    let failingHandlers =
+        StockReservationHandlers.create
+            system.Ordering.Database
+            (fun tx ->
+                Ordering.Domain.ApplyStockReservation.Implementation.applyStockReservation (OrderStorage.findOrder tx) failingSave)
+            ignore
+
+    let flaky = system.Inventory.Handlers @ failingHandlers
+
+    let threw =
+        try
+            OutboxRelay.dispatchAll system.Outboxes flaky |> Async.RunSynchronously
+            false
+        with _ ->
+            true
+
+    Assert.True(threw, "保存の失敗は例外で伝わるはずでした")
+
+    match orderOf system "ORDER-5" with
+    | PendingStock _ -> ()
+    | other -> failwith $"引き当て待ちのままのはずでした: %A{other}"
+
+    dispatchAll system // 障害が直ったあとの配信。処理済みになっていないので、もう一度処理される
+
+    Assert.Equal(98m, system.Inventory.Database.AvailableOf "W1234")
+
+    match orderOf system "ORDER-5" with
+    | Confirmed _ -> ()
+    | other -> failwith $"確定のはずでした: %A{other}"

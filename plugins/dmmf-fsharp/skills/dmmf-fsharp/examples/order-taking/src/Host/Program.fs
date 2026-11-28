@@ -14,9 +14,10 @@ let main args =
     let builder = WebApplication.CreateBuilder(args)
 
     // 各コンテキストを組み立てる。他のコンテキストには Contracts の形（catalog.Queries）だけを渡す
+    let log (message: string) = printfn "%s" message // ドメインのエラーで処理しなかったメッセージの記録（本番では ILogger）
     let catalog = CatalogModule.compose ()
-    let ordering = OrderingModule.compose catalog.Queries
-    let inventory = InventoryModule.compose () // HTTP の入口はなく、注文のイベントを受けて動く
+    let ordering = OrderingModule.compose catalog.Queries log
+    let inventory = InventoryModule.compose log // HTTP の入口はなく、注文のイベントを受けて動く
 
     // アウトボックスの配信（ルール15）: 各コンテキストのアウトボックスとハンドラーを渡す
     let outboxes = [ ordering.Outbox; inventory.Outbox ]

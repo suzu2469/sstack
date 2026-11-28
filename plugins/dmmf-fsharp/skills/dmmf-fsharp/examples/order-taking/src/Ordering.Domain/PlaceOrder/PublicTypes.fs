@@ -61,6 +61,8 @@ type PlaceOrderError =
     | Pricing of PricingError
 
 // ---- ワークフロー本体の型 ----
+// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
+// ドメインのエラーは Result で返す。Async が例外で終わるのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 type PlaceOrderWorkflow = UnvalidatedOrder -> Async<Result<PlaceOrderEvent list, PlaceOrderError>>
 
@@ -91,3 +93,8 @@ type SendResult =
     | NotSent
 
 type SendOrderAcknowledgment = OrderAcknowledgment -> Async<SendResult>
+
+/// 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
+/// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する。ルール15）。
+/// F# の判別共用体のケースは型ではないので、引き当て待ち（PendingStock）であることはワークフローが決める。
+type SavePlacedOrder = OrderState -> PlaceOrderEvent list -> Async<unit>

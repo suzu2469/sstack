@@ -30,5 +30,5 @@ type internal PriceOrder =
 type internal AcknowledgeOrder =
     CreateOrderAcknowledgmentLetter -> SendOrderAcknowledgment -> PricedOrder -> Async<OrderAcknowledgmentSent option>
 
-type internal CreateEvents =
-    PricedOrder -> OrderAcknowledgmentSent option -> PlaceOrderEvent list
+/// 保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る
+type internal CreateEvents = PricedOrder -> PlaceOrderEvent list

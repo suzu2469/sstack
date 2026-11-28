@@ -1,4 +1,4 @@
-/// Authorize → Validate → EnsureUnique → ProductRegistered
+/// Authorize → Validate → EnsureUnique → Save → ProductRegistered
 module Catalog.Domain.RegisterProduct.Implementation
 
 open FsToolkit.ErrorHandling
@@ -30,11 +30,12 @@ let private ensureUnique (productCodeExists: ProductCodeExists) code : Result<un
     else
         Ok()
 
-let registerProduct (productCodeExists: ProductCodeExists) : RegisterProductWorkflow =
+let registerProduct (productCodeExists: ProductCodeExists) (saveProduct: SaveProduct) : RegisterProductWorkflow =
     fun command ->
-        result {
+        asyncResult {
             do! authorize command.Actor
             let! product = validateProduct command.Product |> Result.mapError RegisterProductError.Validation
             do! ensureUnique productCodeExists product.Code
+            do! saveProduct product |> Async.map Ok
             return { ProductRegistered.Product = product }
         }

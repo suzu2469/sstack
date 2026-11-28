@@ -1,48 +1,43 @@
-/// 在庫コンテキストのイベントを受けて、注文を確定・取り消しする（ルール15）。
-/// 読み込み → 純粋なワークフロー → 書き込み（注文の新しい状態・公開イベント・処理済みの記録を1つのトランザクションで）。
+/// 在庫コンテキストのイベントを受けて、ワークフローを呼ぶ（ルール15）。
+/// ここでするのは、腐敗防止層での変換・トランザクションの開始・重複配信の除外・ワークフローの呼び出しだけ。
+/// 確定するか取り消すかの判断も、保存も、ワークフローが行う。
 module Ordering.Infrastructure.StockReservationHandlers
 
 open System
 open Messaging
 open Inventory.Contracts
-open Ordering.Domain.Common
 open Ordering.Domain.ApplyStockReservation
 
-let private newState (applied: ApplyStockReservationEvent) : OrderState =
-    match applied with
-    | OrderConfirmed order -> Confirmed order
-    | OrderCancelled(order, shortProducts) -> Cancelled(order, shortProducts)
+/// トランザクションごとに、そのトランザクションを使う依存を渡してワークフローを組み立てる関数
+type ApplyStockReservationIn = OrderingTransaction -> ApplyStockReservationWorkflow
 
-let private apply
+let private receive
     (database: OrderingDatabase)
-    (applyStockReservation: ApplyStockReservationWorkflow)
+    (applyStockReservationIn: ApplyStockReservationIn)
+    (log: string -> unit)
     (messageId: Guid)
-    (orderId: string)
     (outcome: StockReservationOutcome)
-    =
-    // 同じメッセージが2回届いても、2回反映しない（冪等）
-    if not (database.IsProcessed messageId) then
-        // 注文はアウトボックスより先に（同じトランザクションで）保存されているので、必ず見つかる
-        let currentState =
-            match database.TryFindOrder orderId with
-            | Some state -> state
-            | None -> failwith $"注文 {orderId} が見つかりません"
+    : Async<unit> =
+    database.Transaction(fun tx ->
+        Inbox.receiveOnce tx.Inbox messageId (fun () ->
+            async {
+                match! applyStockReservationIn tx outcome with
+                | Ok _ -> ()
+                | Error error ->
+                    // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。
+                    // 例外（インフラの障害）だけがトランザクションごと取り消され、もう一度配信される。
+                    log $"在庫の引き当て結果を反映しませんでした: %A{error}"
+            }))
 
-        match applyStockReservation { CurrentState = currentState; Outcome = outcome } with
-        | Ok applied ->
-            database.Commit
-                [ MarkProcessed messageId
-                  SaveOrder(newState applied)
-                  AddToOutbox(EventMapping.stockReservationToContract applied) ]
-        | Error(OrderAlreadyResolved _) ->
-            // すでに確定・取り消し済み。重複配信などで起こりうるので、処理済みにして何もしない
-            database.Commit [ MarkProcessed messageId ]
-
-let create (database: OrderingDatabase) (applyStockReservation: ApplyStockReservationWorkflow) : MessageHandler list =
+let create
+    (database: OrderingDatabase)
+    (applyStockReservationIn: ApplyStockReservationIn)
+    (log: string -> unit)
+    : MessageHandler list =
     [
       // 在庫が引き当てられた → 注文を確定する
       MessageHandler.forEvent<StockReservedDto> (fun messageId reserved ->
-          async { apply database applyStockReservation messageId reserved.OrderId (InventoryAdapter.fromReserved reserved) })
+          receive database applyStockReservationIn log messageId (InventoryAdapter.fromReserved reserved))
       // 在庫が足りなかった → 注文を取り消す
       MessageHandler.forEvent<StockReservationFailedDto> (fun messageId failed ->
-          async { apply database applyStockReservation messageId failed.OrderId (InventoryAdapter.fromFailed failed) }) ]
+          receive database applyStockReservationIn log messageId (InventoryAdapter.fromFailed failed)) ]

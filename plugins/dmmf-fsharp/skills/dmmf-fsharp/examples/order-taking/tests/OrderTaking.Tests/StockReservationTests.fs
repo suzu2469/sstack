@@ -15,16 +15,24 @@ let private orFail result =
     | Error error -> failwith $"テストデータが不正です: %A{error}"
 
 // ---- 在庫: ReserveStock ----
+// 読み込みと保存の依存は関数なので、メモリ上の値を読み、保存された内容を記録して確かめる。
 
-let private reserveStock (stock: (string * decimal) list) =
-    Inventory.Domain.ReserveStock.Implementation.reserveStock (fun code ->
-        let available =
-            stock
-            |> List.tryFind (fun (c, _) -> c = StockProductCode.value code)
-            |> Option.map snd
-            |> Option.defaultValue 0m
+let private reserveStockWith (saved: ResizeArray<StockLevel list * ReserveStockEvent>) (stock: (string * decimal) list) =
+    Inventory.Domain.ReserveStock.Implementation.reserveStock
+        (fun code ->
+            async {
+                let available =
+                    stock
+                    |> List.tryFind (fun (c, _) -> c = StockProductCode.value code)
+                    |> Option.map snd
+                    |> Option.defaultValue 0m
 
-        StockQuantity.create "Stock" available |> orFail)
+                return StockQuantity.create "Stock" available |> orFail
+            })
+        (fun levels reserveEvent -> async { saved.Add((levels, reserveEvent)) })
+
+let private reserveStock stock command =
+    reserveStockWith (ResizeArray()) stock command |> Async.RunSynchronously
 
 let private reserveCommand (lines: (string * decimal) list) : ReserveStockCommand =
     { ReserveStockCommand.OrderId = "ORDER-1"
@@ -39,6 +47,26 @@ let ``在庫が足りれば引き当てる`` () =
     match reserveStock [ "W1234", 10m ] (reserveCommand [ "W1234", 10m ]) with
     | Ok(StockReserved _) -> ()
     | other -> failwith $"引き当てるはずでした: %A{other}"
+
+[<Fact>]
+let ``引き当てたら_引き当て後の在庫とイベントを保存する`` () =
+    let saved = ResizeArray()
+
+    reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "W1234", 4m ])
+    |> Async.RunSynchronously
+    |> ignore
+
+    let levels, _ = Assert.Single saved
+    let level = Assert.Single levels
+    Assert.Equal(("W1234", 6m), (StockProductCode.value level.ProductCode, StockQuantity.value level.Quantity))
+
+[<Fact>]
+let ``入力が不正なら何も保存しない`` () =
+    let saved = ResizeArray()
+
+    match reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "X1", 1m ]) |> Async.RunSynchronously with
+    | Error _ -> Assert.Empty saved
+    | other -> failwith $"検証エラーになるはずでした: %A{other}"
 
 [<Fact>]
 let ``同じ製品の数量は合計して判定し_足りなければ1つも引き当てない`` () =
@@ -58,6 +86,7 @@ let private createPricedOrder () : PricedOrder =
             (fun _ -> Price.create "Price" 10m |> orFail)
             (fun _ -> HtmlString "")
             (fun _ -> async { return Sent })
+            (fun _ _ -> async { return () })
 
     let address =
         { UnvalidatedAddress.AddressLine1 = "千代田1-1"
@@ -82,34 +111,53 @@ let private createPricedOrder () : PricedOrder =
     | Ok(OrderPlaced pricedOrder :: _) -> pricedOrder
     | other -> failwith $"注文の作成に失敗しました: %A{other}"
 
-let private applyStockReservation =
+let private applyWith (current: OrderState option) (saved: ResizeArray<OrderState * ApplyStockReservationEvent>) =
     Ordering.Domain.ApplyStockReservation.Implementation.applyStockReservation
+        (fun _ -> async { return current })
+        (fun order applied -> async { saved.Add((order, applied)) })
+
+let private run workflow outcome = workflow outcome |> Async.RunSynchronously
 
 [<Fact>]
-let ``引き当て待ちの注文は在庫が引き当てられたら確定する`` () =
+let ``引き当て待ちの注文は在庫が引き当てられたら確定として保存する`` () =
     let pricedOrder = createPricedOrder ()
+    let saved = ResizeArray()
 
-    match applyStockReservation { CurrentState = PendingStock pricedOrder; Outcome = StockWasReserved pricedOrder.OrderId } with
-    | Ok(OrderConfirmed _) -> ()
+    match run (applyWith (Some(PendingStock pricedOrder)) saved) (StockWasReserved pricedOrder.OrderId) with
+    | Ok(OrderConfirmed _) ->
+        match Assert.Single saved with
+        | Confirmed _, _ -> ()
+        | other -> failwith $"確定として保存するはずでした: %A{other}"
     | other -> failwith $"確定するはずでした: %A{other}"
 
 [<Fact>]
-let ``引き当て待ちの注文は在庫が足りなければ取り消す`` () =
+let ``引き当て待ちの注文は在庫が足りなければ取り消しとして保存する`` () =
     let pricedOrder = createPricedOrder ()
     let shortProduct = ProductCode.create "ProductCode" "W1234" |> orFail
+    let saved = ResizeArray()
 
-    match
-        applyStockReservation
-            { CurrentState = PendingStock pricedOrder
-              Outcome = StockWasShort(pricedOrder.OrderId, [ shortProduct ]) }
-    with
-    | Ok(OrderCancelled(_, shortProducts)) -> Assert.Equal<string list>([ "W1234" ], shortProducts |> List.map ProductCode.value)
+    match run (applyWith (Some(PendingStock pricedOrder)) saved) (StockWasShort(pricedOrder.OrderId, [ shortProduct ])) with
+    | Ok(OrderCancelled(_, shortProducts)) ->
+        Assert.Equal<string list>([ "W1234" ], shortProducts |> List.map ProductCode.value)
+
+        match Assert.Single saved with
+        | Cancelled _, _ -> ()
+        | other -> failwith $"取り消しとして保存するはずでした: %A{other}"
     | other -> failwith $"取り消すはずでした: %A{other}"
 
 [<Fact>]
-let ``確定済みの注文には反映しない`` () =
+let ``確定済みの注文には反映せず_何も保存しない`` () =
+    let pricedOrder = createPricedOrder ()
+    let saved = ResizeArray()
+
+    match run (applyWith (Some(Confirmed pricedOrder)) saved) (StockWasReserved pricedOrder.OrderId) with
+    | Error(OrderAlreadyResolved _) -> Assert.Empty saved
+    | other -> failwith $"反映しないはずでした: %A{other}"
+
+[<Fact>]
+let ``注文が見つからなければエラー`` () =
     let pricedOrder = createPricedOrder ()
 
-    match applyStockReservation { CurrentState = Confirmed pricedOrder; Outcome = StockWasReserved pricedOrder.OrderId } with
-    | Error(OrderAlreadyResolved _) -> ()
-    | other -> failwith $"反映しないはずでした: %A{other}"
+    match run (applyWith None (ResizeArray())) (StockWasReserved pricedOrder.OrderId) with
+    | Error(OrderNotFound _) -> ()
+    | other -> failwith $"見つからないはずでした: %A{other}"

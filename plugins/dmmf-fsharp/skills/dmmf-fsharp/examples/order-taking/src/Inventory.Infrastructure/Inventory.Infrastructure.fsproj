@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Compile Include="InventoryDatabase.fs" />
+    <Compile Include="StockStorage.fs" />
     <Compile Include="OrderPlacedHandler.fs" />
     <Compile Include="InventoryModule.fs" />
   </ItemGroup>

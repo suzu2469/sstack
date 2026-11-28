@@ -4,8 +4,14 @@ open Xunit
 open Ordering.Domain.Common
 open Ordering.Domain.PlaceOrder
 
-// 依存は関数なので、モックライブラリなしでラムダを渡すだけでテストできる
-let private createWorkflow productExists unitPrice : PlaceOrderWorkflow =
+// 依存は関数なので、モックライブラリなしでラムダを渡すだけでテストできる。
+// 保存の依存も関数なので、保存された内容を記録して確かめる。
+let private createWorkflowWith
+    productExists
+    unitPrice
+    (sent: ResizeArray<string>)
+    (savePlacedOrder: SavePlacedOrder)
+    : PlaceOrderWorkflow =
     Implementation.placeOrder
         (fun _ -> productExists)
         (fun address -> async { return Ok(CheckedAddress address) })
@@ -14,7 +20,18 @@ let private createWorkflow productExists unitPrice : PlaceOrderWorkflow =
             | Ok price -> price
             | Error error -> failwith $"テストの単価が不正です: {error}")
         (fun _ -> HtmlString "<p>ありがとうございます</p>")
-        (fun _ -> async { return Sent })
+        (fun acknowledgment ->
+            async {
+                sent.Add(EmailAddress.value acknowledgment.EmailAddress)
+                return Sent
+            })
+        savePlacedOrder
+
+let private recordTo (saved: ResizeArray<OrderState * PlaceOrderEvent list>) : SavePlacedOrder =
+    fun order events -> async { saved.Add((order, events)) }
+
+let private createWorkflow productExists unitPrice : PlaceOrderWorkflow =
+    createWorkflowWith productExists unitPrice (ResizeArray()) (recordTo (ResizeArray()))
 
 let private address =
     { UnvalidatedAddress.AddressLine1 = "千代田1-1"
@@ -94,3 +111,45 @@ let ``明細金額が上限を超えたら価格計算エラー`` () =
     match run (createWorkflow true 500m) (createOrder "taro@example.com" "W1234" 3m) with
     | Error(Pricing _) -> ()
     | other -> failwith $"価格計算エラーになるはずでした: %A{other}"
+
+[<Fact>]
+let ``受け付けた注文は引き当て待ちとして_他に知らせるイベントと一緒に保存される`` () =
+    let saved = ResizeArray()
+
+    match run (createWorkflowWith true 10m (ResizeArray()) (recordTo saved)) (createOrder "taro@example.com" "W1234" 2m) with
+    | Ok _ ->
+        let order, events = Assert.Single saved
+
+        match order with
+        | PendingStock _ -> ()
+        | other -> failwith $"引き当て待ちのはずでした: %A{other}"
+
+        // 確認メールの送信は保存の後なので、保存するイベントには含まれない
+        Assert.Equal(2, List.length events)
+        Assert.False(List.exists isAcknowledgment events)
+    | Error error -> failwith $"成功するはずでした: %A{error}"
+
+[<Fact>]
+let ``検証エラーなら何も保存せず_確認メールも送らない`` () =
+    let saved = ResizeArray()
+    let sent = ResizeArray()
+
+    run (createWorkflowWith true 10m sent (recordTo saved)) (createOrder "not-an-email" "W1234" 2m) |> ignore
+
+    Assert.Empty saved
+    Assert.Empty sent
+
+[<Fact>]
+let ``保存に失敗したら確認メールを送らない`` () =
+    let sent = ResizeArray()
+    let failingSave: SavePlacedOrder = fun _ _ -> async { return failwith "DB に接続できません" }
+
+    let threw =
+        try
+            run (createWorkflowWith true 10m sent failingSave) (createOrder "taro@example.com" "W1234" 2m) |> ignore
+            false
+        with _ ->
+            true
+
+    Assert.True(threw, "保存の失敗は例外で伝わるはずでした")
+    Assert.Empty sent

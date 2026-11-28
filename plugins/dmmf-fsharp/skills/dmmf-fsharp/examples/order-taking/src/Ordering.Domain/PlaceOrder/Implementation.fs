@@ -5,7 +5,8 @@ open Ordering.Domain.Common
 open SharedKernel
 
 // ルール5: ワークフローは小さな関数のパイプライン
-// Validate → Price → Acknowledge → CreateEvents
+// Validate → Price → CreateEvents → Save → Acknowledge（読み込み → 判断 → 保存 → 確認メール）
+// 保存まで終えてから値を返すので、呼び出し側が保存を忘れることはない（ルール7）。
 //
 // 注意: 同じフィールド名を持つレコードが複数あるので（OrderId、ProductCode など）、
 // レコードを作るときは { 型名.最初のフィールド = ... } と型名で修飾する。
@@ -171,7 +172,7 @@ let internal acknowledgeOrder: AcknowledgeOrder =
 // ---------------------------------------------------------------
 
 let internal createEvents: CreateEvents =
-    fun pricedOrder acknowledgment ->
+    fun pricedOrder ->
         let billingEvent: BillableOrderPlaced =
             { OrderId = pricedOrder.OrderId
               BillingAddress = pricedOrder.BillingAddress
@@ -180,14 +181,10 @@ let internal createEvents: CreateEvents =
         [ yield OrderPlaced pricedOrder
 
           if BillingAmount.value pricedOrder.AmountToBill > 0m then
-              yield BillableOrderPlaced billingEvent
-
-          match acknowledgment with
-          | Some sent -> yield AcknowledgmentSent sent
-          | None -> () ]
+              yield BillableOrderPlaced billingEvent ]
 
 // ---------------------------------------------------------------
-// ワークフロー全体
+// ワークフロー全体: 読み込み → 判断 → 保存 → 確認メール
 // 依存を先に受け取り、PlaceOrderWorkflow を返す。合成ルートで部分適用する。
 // ---------------------------------------------------------------
 
@@ -197,6 +194,7 @@ let placeOrder
     (getProductPrice: GetProductPrice)
     (createAcknowledgmentLetter: CreateOrderAcknowledgmentLetter)
     (sendAcknowledgment: SendOrderAcknowledgment)
+    (savePlacedOrder: SavePlacedOrder)
     : PlaceOrderWorkflow =
     fun unvalidatedOrder ->
         asyncResult {
@@ -206,9 +204,15 @@ let placeOrder
 
             let! pricedOrder = priceOrder getProductPrice validatedOrder |> Result.mapError PlaceOrderError.Pricing
 
+            // 業務ルール: 受け付けた注文は、在庫の引き当てを待つ状態から始まる（ルール15）
+            let events = createEvents pricedOrder
+            do! savePlacedOrder (PendingStock pricedOrder) events |> Async.map Ok
+
+            // 確認メールはトランザクションに入れられない外部への副作用なので、保存が成功してから送る。
+            // 送れたかどうかは呼び出し元に返すだけで、他のコンテキストには知らせない（アウトボックスに記録しない）
             let! acknowledgment =
                 acknowledgeOrder createAcknowledgmentLetter sendAcknowledgment pricedOrder
                 |> Async.map Ok
 
-            return createEvents pricedOrder acknowledgment
+            return events @ (acknowledgment |> Option.map AcknowledgmentSent |> Option.toList)
         }

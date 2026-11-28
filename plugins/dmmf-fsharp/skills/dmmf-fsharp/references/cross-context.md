@@ -46,12 +46,15 @@ type ProductSummary = { ProductCode: string; Name: string; UnitPrice: decimal }
 
 /// 公開する問い合わせ（関数のレコード）
 type CatalogQueries =
-    { FindByCode: string -> ProductSummary option
-      ListAll: unit -> ProductSummary list }
+    { /// 注文できる（公開中の）製品を探す
+      FindOrderableByCode: string -> ProductSummary option }
 
-// Catalog.Infrastructure — 実装はカタログ側
-module ProductQueries =
-    let create (store: ProductStore) : CatalogQueries = { FindByCode = findByCode store; ListAll = fun () -> list store }
+// Catalog.Domain/ProductQueries.fs — 何を返すか（注文できる製品だけ）はカタログの Domain が決める
+let findOrderable (loadProduct: LoadProduct) (productCode: CatalogProductCode) : Product option = ...
+
+// Catalog.Infrastructure/CatalogContract.fs — 契約の形との変換だけ
+let queries (findOrderable: CatalogProductCode -> Product option) : CatalogQueries =
+    { FindOrderableByCode = fun productCode -> ... }   // 製品コードを検証 → findOrderable → ProductSummary に変換
 ```
 
 ### 3. 使う側の Infrastructure 層の腐敗防止層でつなぐ
@@ -60,7 +63,7 @@ module ProductQueries =
 // Ordering.Infrastructure — Catalog.Contracts だけを参照し、注文の関数の型に合わせて変換する
 module CatalogAdapter =
     let checkProductCodeExists (catalog: CatalogQueries) : CheckProductCodeExists =
-        fun productCode -> catalog.FindByCode(ProductCode.value productCode) |> Option.isSome
+        fun productCode -> catalog.FindOrderableByCode(ProductCode.value productCode) |> Option.isSome
 
     let getProductPrice (catalog: CatalogQueries) : GetProductPrice =
         fun productCode -> ...

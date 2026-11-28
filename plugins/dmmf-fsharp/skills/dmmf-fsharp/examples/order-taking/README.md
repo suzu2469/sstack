@@ -4,6 +4,7 @@
 注文・カタログ・在庫の3つのコンテキストがあり、どれも同じ3層構成にしています。
 注文は本のワークフロー、カタログは「製品の登録（コマンドのワークフロー）」「見積もり（クエリのワークフロー）」「製品一覧（ポリシーを通す薄いクエリ）」の3種類を示しています（ルール11）。
 注文を受け付けると在庫コンテキストが在庫を引き当て、その結果で注文が確定か取り消しに進みます。コンテキストをまたぐ更新は、アウトボックスとイベントで結果整合させています（ルール15）。
+どのワークフローも「読み込み → 判断 → 保存」までを自分で行い、I/O は依存の関数を通します。Infrastructure には、依存の実装・変換・トランザクションなどの技術的な処理・組み立てだけを書いています（ルール7）。
 Result の合成には FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` を使っています。
 コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
 
@@ -19,14 +20,14 @@ src/
   Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない）
   SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
-  Ordering.Domain/           注文の純粋な型とワークフロー（業務ルールはここだけ）
-  Ordering.Infrastructure/   外部サービス、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
+  Ordering.Domain/           注文の型とワークフロー（アプリケーションの振る舞いはここだけ。I/O は依存の関数を通す）
+  Ordering.Infrastructure/   依存の実装（保存・外部サービス）、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
   Catalog.Contracts/         カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
-  Catalog.Domain/            カタログの型、ワークフロー（RegisterProduct、QuotePrice）、権限・公開範囲のポリシー
-  Catalog.Infrastructure/    保存、薄いクエリ、DTO の変換、組み立て、エンドポイント
+  Catalog.Domain/            カタログの型、ワークフロー（RegisterProduct、QuotePrice）、薄いクエリ（ProductQueries）、権限・公開範囲のポリシー
+  Catalog.Infrastructure/    保存・読み込みの実装、DTO の変換、組み立て、エンドポイント
   Inventory.Contracts/       在庫が外に公開するイベント（StockReservedDto、StockReservationFailedDto）
   Inventory.Domain/          在庫の型とワークフロー（ReserveStock）
-  Inventory.Infrastructure/  在庫の保存、注文のイベントの受け取り（腐敗防止層）、組み立て
+  Inventory.Infrastructure/  保存・読み込みの実装、注文のイベントの受け取り（腐敗防止層）、組み立て
   Host/                      各コンテキストを組み立ててエンドポイントを登録するだけ
 tests/
   OrderTaking.Tests/         ワークフローのテスト、依存の向きのテスト
@@ -74,15 +75,19 @@ tests/
 | `src/Catalog.Domain/Common/ProductAccessPolicy.fs` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
 | `src/Catalog.Domain/RegisterProduct/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
 | `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
-| `src/Catalog.Infrastructure/ProductQueries.fs` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ。ただしポリシーは必ず通す | 11 |
-| `src/Catalog.Infrastructure/CatalogModule.fs` | カタログの入口（`compose`、`mapEndpoints`）。登録したイベントを受けて保存する | 7, 14 |
+| `src/Catalog.Domain/ProductQueries.fs` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ（読み込みを受け取る小さな関数）。ポリシーは必ず通す | 11 |
+| `src/Catalog.Infrastructure/ProductStorage.fs` | ワークフローと薄いクエリの保存・読み込みの依存の実装 | 7 |
+| `src/Catalog.Infrastructure/CatalogContract.fs` | 他のコンテキストに公開する問い合わせ（契約の形との変換だけ） | 12 |
+| `src/Catalog.Infrastructure/CatalogModule.fs` | カタログの入口（`compose`、`mapEndpoints`） | 7, 14 |
 | `src/Ordering.Domain/Common/OrderLifecycle.fs` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
 | `src/Ordering.Domain/ApplyStockReservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
-| `src/Ordering.Infrastructure/OrderingDatabase.fs` | 注文の DB の代わり（注文・アウトボックス・処理済みメッセージを1つのトランザクションで） | 15 |
-| `src/Ordering.Infrastructure/StockReservationHandlers.fs`、`InventoryAdapter.fs` | 在庫のイベントの受け取り（冪等）と腐敗防止層 | 12, 15 |
+| `src/Ordering.Infrastructure/OrderingDatabase.fs` | 注文の DB の代わり（`Transaction` の中の書き込みを、すべて反映するか何も反映しないか） | 15 |
+| `src/Ordering.Infrastructure/OrderStorage.fs` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
+| `src/Ordering.Infrastructure/StockReservationHandlers.fs`、`InventoryAdapter.fs` | 在庫のイベントの受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
 | `src/Inventory.Domain/ReserveStock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
-| `src/Inventory.Infrastructure/OrderPlacedHandler.fs` | 注文の OrderPlaced の受け取り（冪等）と腐敗防止層 | 12, 15 |
-| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`）、ハンドラー | 15 |
+| `src/Inventory.Infrastructure/StockStorage.fs` | 在庫の読み込み・保存の依存の実装 | 7 |
+| `src/Inventory.Infrastructure/OrderPlacedHandler.fs` | 注文の OrderPlaced の受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
+| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`）、ハンドラー、重複の除外（`Inbox.receiveOnce`） | 15 |
 | `src/Host/Program.fs` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/OrderTaking.Tests/CatalogTests.fs` | カタログのワークフローとポリシーのテスト | 11 |

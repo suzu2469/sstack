@@ -2,10 +2,12 @@
 module Catalog.Infrastructure.CatalogModule
 
 open System
+open System.Threading.Tasks
 open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Http
 open Microsoft.AspNetCore.Routing
 open Catalog.Contracts
+open Catalog.Domain.Common
 open Catalog.Domain.RegisterProduct
 open Catalog.Domain.QuotePrice
 
@@ -15,21 +17,25 @@ type CatalogServices =
       /// 他のコンテキストにはこれ（Contracts の形）だけを渡す
       Queries: CatalogQueries
       RegisterProduct: RegisterProductWorkflow
-      QuotePrice: QuotePriceWorkflow }
+      QuotePrice: QuotePriceWorkflow
+      /// 薄いクエリ（ドメインの関数に読み込みを部分適用したもの）
+      ListProducts: Actor -> Product list
+      FindProduct: Actor -> CatalogProductCode -> Product option }
 
-/// 合成ルート（ルール7）: ワークフローに依存（I/O）を部分適用して組み立てる
+/// 合成ルート（ルール7）: ワークフローと薄いクエリに依存（I/O）を部分適用して組み立てる
 let compose () : CatalogServices =
     let store = ProductStore() // 本番では DB 接続
+    let loadProduct = ProductStorage.loadProduct store
 
     { Store = store
-      Queries = ProductQueries.create store
+      Queries = CatalogContract.queries (Catalog.Domain.ProductQueries.findOrderable loadProduct)
       RegisterProduct =
-        Catalog.Domain.RegisterProduct.Implementation.registerProduct (fun code ->
-            store.TryFind(Catalog.Domain.Common.CatalogProductCode.value code) |> Option.isSome)
-      QuotePrice =
-        Catalog.Domain.QuotePrice.Implementation.quotePrice (fun code ->
-            store.TryFind(Catalog.Domain.Common.CatalogProductCode.value code)
-            |> Option.map ProductMapping.toDomain) }
+        Catalog.Domain.RegisterProduct.Implementation.registerProduct
+            (ProductStorage.productCodeExists store)
+            (ProductStorage.saveProduct store)
+      QuotePrice = Catalog.Domain.QuotePrice.Implementation.quotePrice loadProduct
+      ListProducts = Catalog.Domain.ProductQueries.listVisible (ProductStorage.loadProducts store)
+      FindProduct = Catalog.Domain.ProductQueries.findVisible loadProduct }
 
 let private error code message fieldName : CatalogErrorDto =
     { Code = code
@@ -51,38 +57,54 @@ let private quoteErrorResult (quoteError: QuotePriceError) : IResult =
         Results.NotFound(error "ProductNotFound" $"製品 {code} が見つかりません" "ProductCode")
 
 let mapEndpoints (catalog: CatalogServices) (app: IEndpointRouteBuilder) : IEndpointRouteBuilder =
-    // 薄いクエリ: ワークフローにせず直接返す。ただし Actor を渡してポリシーを必ず通す
+    // HTTP の入口でするのは、DTO の変換・ワークフローやクエリの呼び出し・応答への変換だけ（ルール8）
+
+    // 薄いクエリ: 見てよいものの絞り込みはドメインの関数が行う（ルール11）
     app.MapGet(
         "/products",
         Func<HttpRequest, IResult>(fun request ->
-            Results.Ok(ProductQueries.listFor catalog.Store (ActorResolver.fromRequest request) |> List.toArray))
+            Results.Ok(
+                catalog.ListProducts(ActorResolver.fromRequest request)
+                |> List.map CatalogHttpDtos.fromProduct
+                |> List.toArray
+            ))
     )
     |> ignore
 
     app.MapGet(
         "/products/{code}",
         Func<string, HttpRequest, IResult>(fun code request ->
-            match ProductQueries.findFor catalog.Store (ActorResolver.fromRequest request) code with
-            | Some product -> Results.Ok(product)
+            let product =
+                match CatalogProductCode.create "ProductCode" code with
+                | Ok productCode -> catalog.FindProduct (ActorResolver.fromRequest request) productCode
+                | Error _ -> None
+
+            match product with
+            | Some found -> Results.Ok(CatalogHttpDtos.fromProduct found)
             | None -> Results.NotFound())
     )
     |> ignore
 
-    // コマンドのワークフロー: 読み込み → 純粋な処理 → 書き込み
+    // コマンドのワークフロー: 読み込み → 判断 → 保存 までをワークフローが行う
     app.MapPost(
         "/products",
-        Func<RegisterProductRequest, HttpRequest, IResult>(fun body request ->
-            let command =
-                { RegisterProductCommand.Actor = ActorResolver.fromRequest request
-                  Product = CatalogHttpDtos.toUnvalidatedProduct body }
+        Func<RegisterProductRequest, HttpRequest, Task<IResult>>(fun body request ->
+            task {
+                let command =
+                    { RegisterProductCommand.Actor = ActorResolver.fromRequest request
+                      Product = CatalogHttpDtos.toUnvalidatedProduct body }
 
-            match catalog.RegisterProduct command with
-            | Ok registered ->
-                // 保存はワークフローの外（Infrastructure）で、ワークフローが返したイベントを受けて行う
-                let record = ProductMapping.toRecord registered.Product
-                catalog.Store.Save record
-                Results.Created($"/products/{record.ProductCode}", ProductMapping.toContract registered)
-            | Error registerError -> registerErrorResult registerError)
+                let! result = catalog.RegisterProduct command |> Async.StartAsTask
+
+                return
+                    match result with
+                    | Ok registered ->
+                        Results.Created(
+                            $"/products/{CatalogProductCode.value registered.Product.Code}",
+                            ProductMapping.toContract registered
+                        )
+                    | Error registerError -> registerErrorResult registerError
+            })
     )
     |> ignore
 

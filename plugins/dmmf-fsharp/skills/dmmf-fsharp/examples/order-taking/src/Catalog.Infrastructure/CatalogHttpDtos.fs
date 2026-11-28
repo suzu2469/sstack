@@ -33,6 +33,13 @@ type PriceQuoteDto =
       Discount: decimal
       Total: decimal }
 
+/// 画面に返す製品の一覧の行（HTTP の出力。カタログの外には公開しない）
+type ProductListItemDto =
+    { ProductCode: string
+      Name: string
+      UnitPrice: decimal
+      IsPublished: bool }
+
 type CatalogErrorDto =
     { Code: string
       Message: string
@@ -55,6 +62,12 @@ module CatalogHttpDtos =
             |> List.map (fun line ->
                 { UnvalidatedQuoteLine.ProductCode = line.ProductCode
                   Quantity = line.Quantity })
+
+    let fromProduct (product: Product) : ProductListItemDto =
+        { ProductListItemDto.ProductCode = CatalogProductCode.value product.Code
+          Name = ProductName.value product.Name
+          UnitPrice = UnitPrice.value product.UnitPrice
+          IsPublished = ProductAccessPolicy.isOrderable product.Visibility }
 
     let fromQuote (quote: PriceQuote) : PriceQuoteDto =
         { PriceQuoteDto.Lines =

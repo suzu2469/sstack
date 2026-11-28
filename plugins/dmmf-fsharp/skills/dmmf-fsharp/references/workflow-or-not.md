@@ -1,7 +1,8 @@
 # ワークフローにするか、しないか（ルール11）
 
 判断は「その処理にどれだけ業務ルールがあるか」で決める。**コマンドかクエリかは出発点（初期値）であって、結論ではない。**
-実物は `examples/order-taking/src/Catalog.Domain/` と `src/Catalog.Infrastructure/ProductQueries.fs`。
+実物は `examples/order-taking/src/Catalog.Domain/`（ワークフローは `RegisterProduct/`・`QuotePrice/`、薄いクエリは `ProductQueries.fs`）。
+どの作り方でも、アプリケーションの振る舞い（何を読み、何を判断し、何を保存・返すか）は Domain に置き、Infrastructure には I/O の実装と変換だけを書く（ルール7）。
 
 ## 判断のしかた
 
@@ -9,7 +10,7 @@
 |---|---|---|
 | コマンド（状態を変える） | 登録、変更、削除、承認、キャンセル | **ワークフロー**（原則）。ルールが少なければステップの少ない小さなワークフローでよい |
 | ルールのあるクエリ | 見積もり、料金計算、資格の判定、制約のある検索条件 | **ワークフロー**。出力はイベントではなく読み取りの結果 |
-| 見てよいものを絞り込んで返すだけのクエリ | 製品一覧、製品の詳細 | **薄いクエリ**。保存データから直接 DTO を返す。ただし権限・公開範囲はドメインのポリシーを必ず通す |
+| 見てよいものを絞り込んで返すだけのクエリ | 製品一覧、製品の詳細 | **薄いクエリ**。読み込みの関数を受け取る Domain の小さな関数。権限・公開範囲はドメインのポリシーを必ず通す |
 
 ### コマンドが原則ワークフローになる理由
 
@@ -19,6 +20,7 @@
 |---|---|
 | 権限の確認（管理者だけ、所有者だけ、この状態のときだけ） | 操作している人（`Actor`）をコマンドに含め、ワークフローの最初のステップで判定する |
 | 周辺のデータから見て実行してよいか（未完了の注文がある顧客は削除できない、など） | 依存（関数の型）で周辺の状態を受け取り、検証のステップで判定する |
+| 保存 | 保存も依存（関数の型）にして、判断の後にワークフローの中で呼ぶ。保存の順番や条件を Infrastructure に書かない |
 | 実行後のフック処理（通知、検索インデックスの更新など） | ワークフローの中で直接呼ばず、イベント（`ProductRegistered` など）を返し、受け取る側が処理する |
 
 ワークフローにしないのは、本当にルールが何もない場合だけ。
@@ -34,11 +36,12 @@ type RegisterProductError =
     | DuplicateProductCode of productCode: string
 
 fun command ->
-    result {
+    asyncResult {
         do! authorize command.Actor                                          // 業務上の権限
         let! product = validateProduct command.Product |> Result.mapError RegisterProductError.Validation
         do! ensureUnique productCodeExists product.Code                      // 周辺のデータから見た判定
-        return { ProductRegistered.Product = product }                       // イベント。保存は外で行う
+        do! saveProduct product |> Async.map Ok                              // 保存もワークフローの中で
+        return { ProductRegistered.Product = product }                       // イベントを返す
     }
 ```
 
@@ -74,24 +77,30 @@ fun query ->
 
 ### 薄いクエリ
 
-「見てよいものを絞り込んで返すだけ」のクエリは、状態の遷移も計算もないので、ワークフローの仕組み（状態ごとの型、Result のパイプライン）はあまり役に立たない。保存データから直接 DTO を返してよい。
-ただし**ルールがないわけではない**。権限による絞り込み、公開・非公開、テナントの分離、個人情報のマスクなどは、ほとんどの読み取りにある。
+「見てよいものを絞り込んで返すだけ」のクエリは、状態の遷移も計算もないので、ワークフローの仕組み（状態ごとの型、Result のパイプライン、ファイルの分割）はあまり役に立たない。読み込みの関数を受け取る小さな関数として、Domain に1ファイルで書けばよい。
+ただし**ルールがないわけではない**。権限による絞り込み、公開・非公開、テナントの分離、個人情報のマスクなどは、ほとんどの読み取りにある。「何を返すか」もアプリケーションの振る舞いなので、Infrastructure には書かない。
 
 - 「誰が何を見てよいか」はドメインの純粋関数（ポリシー）として書き、テストする。
-- 薄いクエリはそのポリシーを使って絞り込む。
+- 薄いクエリは Domain に置き、そのポリシーを使って絞り込む。Infrastructure には読み込みの実装と DTO への変換だけを書く。
 - 画面向けのクエリは操作している人（`Actor`）を必ず受け取り、ポリシーを通さずにデータを返す入口を作らない。
 
 ```fsharp
 // Catalog.Domain/Common/ProductAccessPolicy.fs — ポリシーはドメインの純粋関数
 let canView (actor: Actor) (visibility: ProductVisibility) : bool = ...
 
-// Catalog.Infrastructure/ProductQueries.fs — 薄いクエリでもポリシーは必ず通す
-let listFor (store: ProductStore) (actor: Actor) : ProductListItemDto list =
-    store.All() |> List.filter (canView actor) |> List.map toListItem
+// Catalog.Domain/ProductQueries.fs — 薄いクエリも Domain に。読み込みは関数で受け取る
+type LoadProducts = unit -> Product list
+
+let listVisible (loadProducts: LoadProducts) (actor: Actor) : Product list =
+    loadProducts () |> List.filter (fun product -> ProductAccessPolicy.canView actor product.Visibility)
+
+// Catalog.Infrastructure/CatalogModule.fs — Infrastructure は読み込みの実装を部分適用し、DTO に変換するだけ
+ListProducts = Catalog.Domain.ProductQueries.listVisible (ProductStorage.loadProducts store)
+Results.Ok(catalog.ListProducts(ActorResolver.fromRequest request) |> List.map CatalogHttpDtos.fromProduct |> List.toArray)
 ```
 
 - 画面のために複数のコンテキストの情報を合わせたいときは、画面用の BFF やクエリ専用の層で、各コンテキストの Contracts のクエリ結果を組み合わせる。ドメインのワークフロー同士をつながない。
-- 本番で DB を使うなら、Dapper や SqlHydra などで DTO に直接読み込んでよい。ポリシーの条件を SQL の条件に変える場合も、条件の定義はドメインのポリシーに置き、テストで両者が一致することを確かめる。
+- 本番の DB で件数が多く、ポリシーの条件を SQL の WHERE に入れたい場合は、ドメインにポリシーから条件（見てよい公開範囲の一覧など）を作る関数を置き、読み込みの関数がその条件を受け取る形にする。条件の定義はドメインに置き、テストでポリシーと一致することを確かめる。
 
 ## 権限の置き場所
 
@@ -115,5 +124,7 @@ let listFor (store: ProductStore) (actor: Actor) : ProductListItemDto list =
 | クエリはワークフローにしない | クエリでもルールがあればワークフローにする（見積もりなど） |
 | コマンドは大きなワークフローにしなければならない | ルールが少なければ、ステップの少ない小さなワークフローでよい |
 | 薄いクエリにはルールがない | 権限・公開範囲などのルールは、薄いクエリでもドメインのポリシーで必ず判定する |
+| 薄いクエリは Infrastructure に書けばよい | 何を返すかもアプリケーションの振る舞い。Domain の小さな関数にし、Infrastructure は読み込みの実装と変換だけにする |
+| ワークフローはイベントを返し、保存は呼び出し側がする | 保存も依存の関数にしてワークフローの中で呼ぶ。呼べば保存まで終わる形にする |
 | 権限の確認は入口でやればよい | 業務上の権限はドメインのルール。ワークフローやポリシーで判定する |
 | 実行後のフック処理はワークフローの最後で呼べばよい | イベントを返し、受け取る側で処理する |

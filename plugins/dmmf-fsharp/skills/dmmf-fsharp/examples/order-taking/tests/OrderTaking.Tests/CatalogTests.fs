@@ -30,11 +30,33 @@ let ``非公開の製品はカタログ管理者だけが見られる`` () =
     Assert.False(ProductAccessPolicy.canView Anonymous Hidden)
     Assert.True(ProductAccessPolicy.canView Anonymous Published)
 
+// ---- 薄いクエリ ----
+
+[<Fact>]
+let ``一覧には操作している人が見てよい製品だけが出る`` () =
+    let products = [ createProduct "W1234" 10m true; createProduct "G999" 50m false ]
+    let codes (list: Product list) = list |> List.map (fun p -> CatalogProductCode.value p.Code)
+
+    Assert.Equal<string list>([ "W1234" ], Catalog.Domain.ProductQueries.listVisible (fun () -> products) shopper |> codes)
+    Assert.Equal<string list>([ "W1234"; "G999" ], Catalog.Domain.ProductQueries.listVisible (fun () -> products) admin |> codes)
+
+[<Fact>]
+let ``非公開の製品は顧客には見つからない扱いになる`` () =
+    let hidden = createProduct "G999" 50m false
+    let findVisible = Catalog.Domain.ProductQueries.findVisible (fun code -> if code = hidden.Code then Some hidden else None)
+
+    Assert.True(findVisible shopper hidden.Code |> Option.isNone)
+    Assert.True(findVisible admin hidden.Code |> Option.isSome)
+
 // ---- 製品の登録（コマンドのワークフロー） ----
 
-let private registerProduct existingCodes =
-    Catalog.Domain.RegisterProduct.Implementation.registerProduct (fun code ->
-        List.contains (CatalogProductCode.value code) existingCodes)
+let private registerProductWith (saved: ResizeArray<Product>) existingCodes =
+    Catalog.Domain.RegisterProduct.Implementation.registerProduct
+        (fun code -> List.contains (CatalogProductCode.value code) existingCodes)
+        (fun product -> async { saved.Add product })
+
+let private registerProduct existingCodes command =
+    registerProductWith (ResizeArray()) existingCodes command |> Async.RunSynchronously
 
 let private command actor code : RegisterProductCommand =
     { Actor = actor
@@ -45,17 +67,22 @@ let private command actor code : RegisterProductCommand =
           Publish = false } }
 
 [<Fact>]
-let ``カタログ管理者なら登録できてイベントが返る`` () =
-    match registerProduct [] (command admin "W9999") with
+let ``カタログ管理者なら登録でき_製品が保存されてイベントが返る`` () =
+    let saved = ResizeArray()
+
+    match registerProductWith saved [] (command admin "W9999") |> Async.RunSynchronously with
     | Ok registered ->
         Assert.Equal("W9999", CatalogProductCode.value registered.Product.Code)
         Assert.Equal(Hidden, registered.Product.Visibility)
+        Assert.Equal(registered.Product, Assert.Single saved)
     | Error error -> failwith $"成功するはずでした: %A{error}"
 
 [<Fact>]
-let ``顧客は登録できない`` () =
-    match registerProduct [] (command shopper "W9999") with
-    | Error(RegisterProductError.NotAuthorized _) -> ()
+let ``顧客は登録できず_何も保存されない`` () =
+    let saved = ResizeArray()
+
+    match registerProductWith saved [] (command shopper "W9999") |> Async.RunSynchronously with
+    | Error(RegisterProductError.NotAuthorized _) -> Assert.Empty saved
     | other -> failwith $"権限エラーになるはずでした: %A{other}"
 
 [<Fact>]
