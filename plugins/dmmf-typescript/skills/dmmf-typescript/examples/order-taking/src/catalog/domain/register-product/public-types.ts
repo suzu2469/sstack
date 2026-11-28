@@ -32,6 +32,16 @@ export type RegisterProductError =
 // ---- 依存（I/O） ----
 export type ProductCodeExists = (productCode: CatalogProductCode) => boolean;
 
+/** 登録した製品を保存する */
+export type SaveProduct = (product: Product) => Promise<void>;
+
+export type RegisterProductDependencies = {
+  readonly productCodeExists: ProductCodeExists;
+  readonly saveProduct: SaveProduct;
+};
+
 // ---- ワークフロー本体 ----
-// 保存はワークフローの外（infrastructure）でイベントを受けて行う（読み込み → 純粋な処理 → 書き込み）
-export type RegisterProductWorkflow = (command: RegisterProductCommand) => Result<ProductRegistered, RegisterProductError>;
+// 読み込み（重複の確認）→ 判断 → 保存 までをワークフローが行う（ルール7）
+export type RegisterProductWorkflow = (
+  command: RegisterProductCommand,
+) => Promise<Result<ProductRegistered, RegisterProductError>>;

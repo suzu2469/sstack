@@ -50,9 +50,12 @@ export type CatalogQueries = {
   readonly findOrderableByCode: (productCode: string) => ProductSummary | undefined;
 };
 
-// src/catalog/infrastructure/product-queries.ts — 実装はカタログ側
-export const createCatalogQueries = (store: ProductStore): CatalogQueries => ({
-  findOrderableByCode: (productCode) => { ... },   // 公開中の製品だけを返す（ポリシーを通す）
+// src/catalog/domain/product-queries.ts — 何を返すか（注文できる製品だけ）はカタログの domain が決める
+export const findOrderableProduct = (loadProduct: LoadProduct) => (productCode: CatalogProductCode) => { ... };
+
+// src/catalog/infrastructure/catalog-queries.ts — 契約の形との変換だけ
+export const createCatalogQueries = (findOrderable: ...): CatalogQueries => ({
+  findOrderableByCode: (productCode) => { ... },   // 製品コードを検証 → findOrderable → ProductSummary に変換
 });
 ```
 

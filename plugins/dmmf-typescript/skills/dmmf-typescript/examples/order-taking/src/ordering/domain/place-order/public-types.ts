@@ -1,6 +1,6 @@
 import type { Result } from "../../../lib/result";
 import type { Address } from "../common/compound-types";
-import type { PricedOrder } from "../common/order-lifecycle";
+import type { PendingStockOrder, PricedOrder } from "../common/order-lifecycle";
 import type {
   BillingAmount,
   EmailAddress,
@@ -78,7 +78,8 @@ export type PlaceOrderError =
   | { readonly kind: "Pricing"; readonly error: PricingError };
 
 // ---- ワークフロー本体の型 ----
-// ドメインのエラーは Result で返す。Promise が reject するのはインフラの障害だけ（ルール6）。
+// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
+// ドメインのエラーは Result で返す。Promise が reject するのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 export type PlaceOrderWorkflow = (
   order: UnvalidatedOrder,
@@ -112,6 +113,12 @@ export type SendResult = "Sent" | "NotSent";
 
 export type SendOrderAcknowledgment = (acknowledgment: OrderAcknowledgment) => Promise<SendResult>;
 
+/**
+ * 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
+ * 全部保存されるか、何も保存されないかのどちらか（infrastructure がトランザクションとアウトボックスで実装する。ルール15）。
+ */
+export type SavePlacedOrder = (order: PendingStockOrder, events: readonly PlaceOrderEvent[]) => Promise<void>;
+
 /** ワークフローが必要とする依存の一覧。合成ルートで一度に渡す */
 export type PlaceOrderDependencies = {
   readonly checkProductCodeExists: CheckProductCodeExists;
@@ -119,4 +126,5 @@ export type PlaceOrderDependencies = {
   readonly getProductPrice: GetProductPrice;
   readonly createOrderAcknowledgmentLetter: CreateOrderAcknowledgmentLetter;
   readonly sendOrderAcknowledgment: SendOrderAcknowledgment;
+  readonly savePlacedOrder: SavePlacedOrder;
 };

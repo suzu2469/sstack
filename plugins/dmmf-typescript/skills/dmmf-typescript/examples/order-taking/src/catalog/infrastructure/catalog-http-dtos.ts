@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { CatalogProductCode, Money, ProductName, QuoteQuantity } from "../domain/common/simple-types";
+import { CatalogProductCode, Money, ProductName, QuoteQuantity, UnitPrice } from "../domain/common/simple-types";
+import type { Product } from "../domain/common/catalog-types";
+import { ProductAccessPolicy } from "../domain/common/product-access-policy";
 import type { PriceQuote, QuotePriceError, UnvalidatedQuoteLine } from "../domain/quote-price";
 import type { RegisterProductError, UnvalidatedProduct } from "../domain/register-product";
 
@@ -21,6 +23,21 @@ export const toUnvalidatedProduct = (request: z.infer<typeof RegisterProductRequ
 
 export const toUnvalidatedLines = (request: z.infer<typeof QuoteRequest>): readonly UnvalidatedQuoteLine[] =>
   request.lines;
+
+/** 画面に返す製品の一覧の行（HTTP の出力。カタログの外には公開しない） */
+export type ProductListItemDto = {
+  readonly productCode: string;
+  readonly name: string;
+  readonly unitPrice: number;
+  readonly isPublished: boolean;
+};
+
+export const toProductListItem = (product: Product): ProductListItemDto => ({
+  productCode: CatalogProductCode.value(product.code),
+  name: ProductName.value(product.name),
+  unitPrice: UnitPrice.value(product.unitPrice),
+  isPublished: ProductAccessPolicy.isOrderable(product.visibility),
+});
 
 export type PriceQuoteDto = {
   readonly lines: readonly {

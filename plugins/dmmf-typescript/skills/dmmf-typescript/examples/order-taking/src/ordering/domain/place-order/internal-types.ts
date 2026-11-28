@@ -52,7 +52,5 @@ export type AcknowledgeOrder = (
   sendAcknowledgment: SendOrderAcknowledgment,
 ) => (order: PricedOrder) => Promise<OrderAcknowledgmentSent | undefined>;
 
-export type CreateEvents = (
-  order: PricedOrder,
-  acknowledgment: OrderAcknowledgmentSent | undefined,
-) => readonly PlaceOrderEvent[];
+/** 保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る */
+export type CreateEvents = (order: PricedOrder) => readonly PlaceOrderEvent[];

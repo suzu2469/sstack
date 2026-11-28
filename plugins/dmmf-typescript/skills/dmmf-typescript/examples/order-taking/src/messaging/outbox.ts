@@ -30,7 +30,8 @@ export type OutboxSource = {
 
 /**
  * イベントハンドラー。同じメッセージが2回以上届くことがある（少なくとも1回の配信）ので、
- * 実装は冪等にする（処理済みのメッセージ ID を、状態の保存と同じトランザクションで記録する）。
+ * 実装は冪等にする（receiveOnce を使い、処理済みのメッセージ ID を、状態の保存と同じトランザクションで記録する）。
+ * ハンドラーに書くのは、腐敗防止層での変換・トランザクションの開始・ワークフローの呼び出しだけ。業務の判断はワークフローに置く。
  */
 export type MessageHandler = {
   readonly eventType: string;
@@ -51,3 +52,20 @@ export const handlerFor =
     // eventType が一致するメッセージだけが渡される（dispatchPending が eventType で振り分ける）
     handle: (message) => handle(message.id, message.event.data),
   });
+
+/** 処理済みのメッセージの記録（受け取る側のコンテキストの DB のテーブル。本番では状態と同じ DB に置く） */
+export type Inbox = {
+  readonly isProcessed: (messageId: string) => boolean;
+  readonly markProcessed: (messageId: string) => void;
+};
+
+/**
+ * 同じメッセージを2回処理しない（冪等。ルール15）。受け取る側のトランザクションの中で呼ぶ。
+ * 処理済みの記録はワークフローの書き込みと同じトランザクションに入るので、
+ * handle が reject すれば記録ごと取り消され、メッセージはもう一度配信される。
+ */
+export const receiveOnce = async (inbox: Inbox, messageId: string, handle: () => Promise<void>): Promise<void> => {
+  if (inbox.isProcessed(messageId)) return;
+  inbox.markProcessed(messageId);
+  await handle();
+};

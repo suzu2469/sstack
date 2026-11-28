@@ -3,7 +3,7 @@
 1つのリクエストで、複数のコンテキストのデータを更新したくなったときの扱い方。
 基本は「**1つのトランザクションで更新するのは1つのコンテキストだけ**。ほかのコンテキストへは**イベントで伝え、少し遅れて整合させる**（結果整合）」。
 実物は `examples/order-taking/`（注文 → 在庫の引き当て → 注文の確定 or 取り消し）。
-お手本の DB はメモリ上の仮実装（`ordering-database.ts`、`inventory-database.ts`）で、`commit` に変更のリストを渡すと、すべて反映するか何も反映しないかのどちらかになる。
+お手本の DB はメモリ上の仮実装（`ordering-database.ts`、`inventory-database.ts`）で、`transaction` に渡した処理の中の書き込みは、処理が成功すればすべて反映され、失敗（reject）すれば何も反映されない。
 
 ## 判断の流れ
 
@@ -23,99 +23,105 @@
 注文コンテキスト                                   在庫コンテキスト
 ──────────────────────────────                    ──────────────────────────────
 POST /orders
-  PlaceOrder（純粋）
-  ┌ 1つのトランザクション ─────────┐
-  │ 注文を保存（PendingStock）　│
-  │ OrderPlaced をアウトボックスへ  │
-  └──────────────────────────┘
+  PlaceOrder（ワークフロー）
+    検証・価格計算
+    savePlacedOrder ┌ 1つのトランザクション ─────┐
+                    │ 注文を保存（PendingStock）│
+                    │ OrderPlaced をアウトボックスへ│
+                    └────────────────────────┘
+    確認メールを送る（保存の後）
                          ── OrderPlaced ──▶     OrderPlacedHandler
-                                                   処理済みなら何もしない（冪等）
-                                                   ReserveStock（純粋）
-                                                   ┌ 1つのトランザクション ───────────┐
-                                                   │ 在庫を減らす（引き当てたときだけ）│
-                                                   │ StockReserved / Failed を記録     │
-                                                   │ 処理済みのメッセージ ID を記録    │
-                                                   └────────────────────────────┘
+                                                ┌ 1つのトランザクション ─────────────┐
+                                                │ 処理済みなら何もしない（receiveOnce）│
+                                                │ ReserveStock（ワークフロー）        │
+                                                │   在庫を読む → 判断 →              │
+                                                │   saveStockReservation             │
+                                                │   （引き当て後の在庫・イベント）    │
+                                                │ 処理済みのメッセージ ID を記録      │
+                                                └──────────────────────────────┘
 StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ──
-  処理済みなら何もしない（冪等）
-  ApplyStockReservation（純粋）
-  ┌ 1つのトランザクション ─────────────────┐
-  │ 注文を Confirmed / Cancelled に　　　　　　 │
-  │ OrderConfirmed / Cancelled を記録         │
-  │ 処理済みのメッセージ ID を記録            │
-  └──────────────────────────────────┘
+┌ 1つのトランザクション ─────────────────┐
+│ 処理済みなら何もしない（receiveOnce）  │
+│ ApplyStockReservation（ワークフロー）  │
+│   注文を読む → 判断 → saveResolvedOrder│
+│   （Confirmed / Cancelled・イベント）  │
+│ 処理済みのメッセージ ID を記録         │
+└───────────────────────────────┘
 ```
 
 ### 決まりごと
 
-1. **ワークフローは純粋なまま。** イベントを返すだけで、保存も送信もしない。保存とアウトボックスへの記録は infrastructure で行う（`place-order-service.ts`）。
-2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`src/messaging/outbox-relay.ts` の `startOutboxRelay`）が配信する。
-3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。処理済みのメッセージ ID を、自分の状態の更新と同じトランザクションで記録し、2回目は何もしない（`order-placed-handler.ts`、`stock-reservation-handlers.ts`）。
-4. **待っている間の状態を、業務上の正式な状態として型で表す（ルール4）。** `{ kind: "PendingStock" }` → `{ kind: "Confirmed" }` / `{ kind: "Cancelled" }`（判別可能なユニオン）。「確定済みの注文に結果が届いた」もドメインのエラー（`OrderAlreadyResolved`）として表し、Infrastructure では処理済みにして何もしない。
-5. **相手から届いた業務上の失敗は、エラーではなくイベントにする。** 「在庫が足りない」は在庫コンテキストにとって正常な結果なので、`StockReservationFailed` イベントとして返す。
-6. **受け取ったイベントは、受け取る側の腐敗防止層で自分の言葉に変換する（ルール12）。** 在庫の `StockReservedDto` は、注文の言葉（`{ kind: "StockWasReserved" }`）に変換してからワークフローに渡す（`inventory-adapter.ts`）。
-7. **公開するイベントは contracts に置く。** 受け取る側は送る側の contracts だけを参照する。
+1. **ワークフローが保存まで行う（ルール7）。** 読み込み・判断・保存の順番はワークフローが決め、I/O はすべて依存の関数を通す。保存の依存は「状態と、他に知らせるイベントをまとめて保存する」関数の型（`SavePlacedOrder`、`SaveResolvedOrder`、`SaveStockReservation`）にする。infrastructure は「どう保存するか」（トランザクション、アウトボックスへの記録、契約の DTO への変換）だけを実装する（`order-storage.ts`、`stock-storage.ts`）。
+2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`src/messaging/outbox-relay.ts` の `startOutboxRelay`）が配信する。メール送信のようにトランザクションに入れられない副作用は、保存の後に行う。
+3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。ハンドラーはトランザクションを始め、`receiveOnce`（`src/messaging/outbox.ts`）で処理済みのメッセージ ID を確かめて記録し、その中でワークフローを呼ぶ。処理済みの記録はワークフローの保存と同じトランザクションに入る。
+4. **読み込みから保存までを1つのトランザクションにする。** ハンドラーでは、そのトランザクションを使う依存の実装を渡して、トランザクションごとにワークフローを組み立てる（`applyStockReservationIn`、`reserveStockIn`）。読んでから保存するまでの間に、他の処理が同じ注文や在庫を書き換えることを防ぐ。
+5. **ハンドラーに業務の判断を書かない。** ハンドラーがするのは、腐敗防止層での変換・トランザクションの開始・重複の除外・ワークフローの呼び出しだけ。ワークフローが返したドメインのエラー（`OrderAlreadyResolved` など）は、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。例外（インフラの障害）だけがトランザクションごと取り消され、もう一度配信される。
+6. **待っている間の状態を、業務上の正式な状態として型で表す（ルール4）。** `PendingStockOrder` → `ConfirmedOrder` / `CancelledOrder`。保存の依存が受け取れる状態も、この型で絞る（`SavePlacedOrder` は引き当て待ちの注文だけ）。
+7. **相手から届いた業務上の失敗は、エラーではなくイベントにする。** 「在庫が足りない」は在庫コンテキストにとって正常な結果なので、`StockReservationFailed` イベントとして返す。
+8. **受け取ったイベントは、受け取る側の腐敗防止層で自分の言葉に変換する（ルール12）。** 在庫の `StockReservedDto` は、注文の言葉（`{ kind: "StockWasReserved" }`）に変換してからワークフローに渡す（`inventory-adapter.ts`）。
+9. **公開するイベントは contracts に置く。** 受け取る側は送る側の contracts だけを参照する。
 
 ```ts
-// src/ordering/infrastructure/place-order/place-order-service.ts — 保存とアウトボックスを1つのトランザクションで
-const toChanges = (domainEvent: PlaceOrderEvent): readonly OrderingChange[] => [
-  ...(domainEvent.kind === "OrderPlaced"
-    ? [{ kind: "SaveOrder", order: { kind: "PendingStock", order: domainEvent.order } } as const]
-    : []),
-  { kind: "AddToOutbox", event: toContract(domainEvent) },
-];
+// src/ordering/domain/place-order/implementation.ts — ワークフローが保存まで行う
+const events = createEvents(pricedOrder.value);
+await deps.savePlacedOrder({ kind: "PendingStock", order: pricedOrder.value }, events);
+const acknowledgment = await acknowledgeOrder(...)(pricedOrder.value);   // 保存が成功してから送る
 
-export const createPlaceOrderService =
-  (placeOrder: PlaceOrderWorkflow, database: OrderingDatabase): PlaceOrderService =>
-  async (order) => {
-    const result = await placeOrder(order);
-    if (result.ok) database.commit(result.value.flatMap(toChanges));
-    return result;
-  };
+// src/ordering/infrastructure/order-storage.ts — 「どう保存するか」だけを実装する
+export const savePlacedOrder =
+  (database: OrderingDatabase): SavePlacedOrder =>
+  (order, events) =>
+    database.transaction((tx) => {
+      tx.saveOrder(order);
+      events.forEach((placed) => tx.addToOutbox(toContract(placed)));   // 同じトランザクションでアウトボックスへ
+      return Promise.resolve();
+    });
 ```
 
 ```ts
-// src/inventory/infrastructure/order-placed-handler.ts — 冪等な受け取り
-handlerFor<OrderingEventDto>()("OrderPlaced", (messageId, orderPlaced) => {
-  if (database.isProcessed(messageId)) return Promise.resolve();   // 2回目は何もしない
+// src/inventory/infrastructure/order-placed-handler.ts — 変換・トランザクション・重複の除外・呼び出しだけ
+handlerFor<OrderingEventDto>()("OrderPlaced", (messageId, orderPlaced) =>
+  database.transaction((tx) =>
+    receiveOnce(tx, messageId, async () => {
+      const result = await reserveStockIn(tx)(toCommand(orderPlaced));   // 腐敗防止層で在庫の言葉に変換してから
+      if (!result.ok) log(...);   // ドメインのエラーは処理済みにして記録だけ。例外なら全部取り消されて再配信
+    }),
+  ),
+);
 
-  const result = reserveStock(toCommand(orderPlaced));   // 腐敗防止層で在庫の言葉に変換してから
-  if (!result.ok) return Promise.reject(new Error(...));
-
-  // 処理済みの記録も、在庫の減算・イベントの記録と同じトランザクションで
-  database.commit([{ kind: "MarkProcessed", messageId }, ...toChanges(result.value)]);
-  return Promise.resolve();
-});
+// src/inventory/infrastructure/inventory-module.ts — トランザクションごとに依存を渡してワークフローを組み立てる
+const reserveStockIn: ReserveStockIn = (tx) =>
+  reserveStock({ getAvailableStock: getAvailableStock(tx), saveStockReservation: saveStockReservation(tx) });
 ```
 
 ### 本番に持っていくとき
 
-- お手本の `commit` は、本番では DB のトランザクション（Kysely の `db.transaction()`、Prisma の `$transaction` など）に置き換える。アウトボックスと処理済みメッセージは、そのコンテキストの DB のテーブルにし、状態の保存と同じトランザクションで書き込む。
+- お手本の `transaction` は、本番では DB のトランザクション（Kysely の `db.transaction().execute()`、Prisma の `$transaction` など）に置き換える。トランザクションのオブジェクト（Kysely の `trx` など）を依存の実装に渡す形は同じ。アウトボックスと処理済みメッセージは、そのコンテキストの DB のテーブルにし、状態の保存と同じトランザクションで書き込む。
 - アウトボックスの配信処理は、メッセージブローカー（Azure Service Bus、RabbitMQ など）に送る形にしてよい。その場合も「アウトボックスに記録 → コミット後に送信」の形は変えない。
-- 配信の失敗が続くメッセージは、デッドレターに移して調査する。
+- 配信の失敗が続くメッセージや、ドメインのエラーで処理できなかったメッセージは、デッドレターに移して調査する。
 
 ## ② プロセス層で1つのトランザクションにまとめる（例外）
 
 同じ DB を使っていて、遅れている間の状態を業務として説明できない場合だけ使う。
-ワークフローが「保存しない純粋な関数」なので、両方のワークフローを先に実行し、結果をまとめて保存できる。
+プロセス層で1つのトランザクションを始め、そのトランザクションを使う依存を渡して、両方のコンテキストのワークフローを順に呼ぶ。どちらかがドメインのエラーを返したら、例外でトランザクションごと取り消す。
 
 ```ts
 // processes/checkout — 注文と在庫を同時に確定しなければならない場合だけ（理由をコメントに書く）
-// 各コンテキストは、判断だけして「変更内容」を返す関数を contracts に公開する
+// 各コンテキストは「トランザクションを受け取ってワークフローを返す関数」を contracts の形で公開する
 export const checkout =
-  (ordering: OrderingDecisions, inventory: InventoryDecisions, saveAll: SaveAll) =>
-  async (command: CheckoutCommand): Promise<Result<CheckoutCompleted, CheckoutError>> => {
-    // 1. 両方のワークフローを実行する（どちらも純粋。まだ何も保存していない）
-    const order = await ordering.decidePlaceOrder(command.order);
-    if (!order.ok) return err({ kind: "OrderingRejected", error: order.error });
+  (database: SharedDatabase, ordering: PlaceOrderIn, inventory: ReserveStockIn) =>
+  (command: CheckoutCommand): Promise<Result<CheckoutCompleted, CheckoutError>> =>
+    database
+      .transaction(async (tx) => {
+        const order = await ordering(tx)(command.order);
+        if (!order.ok) throw new CheckoutRejected({ kind: "OrderingRejected", error: order.error });
 
-    const stock = inventory.decideReservation(order.value.lines);
-    if (!stock.ok) return err({ kind: "StockRejected", error: stock.error });   // 何も保存していない
+        const stock = await inventory(tx)(toReservation(order.value));
+        if (!stock.ok) throw new CheckoutRejected({ kind: "StockRejected", error: stock.error }); // 注文の保存も取り消される
 
-    // 2. 両方の変更を1つのトランザクションで保存する（両コンテキストが同じ DB を使っている前提）
-    await saveAll(order.value.changes, stock.value.changes);
-    return ok({ kind: "CheckoutCompleted", orderId: order.value.orderId });
-  };
+        return ok({ kind: "CheckoutCompleted", orderId: order.value.orderId });
+      })
+      .catch(fromCheckoutRejected);   // 取り消しの例外を Result に戻す
 ```
 
 - 多用すると、2つのコンテキストが同じ DB とトランザクションに縛られ、境界が形だけになる。使う箇所は少なくし、理由をコメントに書く。
@@ -144,9 +150,10 @@ DB やサービスが分かれていて、1つのトランザクションにで�
 
 ## テスト
 
-- ワークフローは純粋なので、単体テストでは依存を関数で渡すだけでよい（`tests/stock-reservation.test.ts`）。
+- ワークフローの依存は関数なので、単体テストでは読み込みにメモリ上の値を返し、保存の依存は渡された内容を配列に記録して確かめる（`tests/stock-reservation.test.ts`、`tests/place-order.test.ts`）。「エラーなら何も保存しない」「保存に失敗したら確認メールを送らない」も確かめる。
 - 流れ全体は、実際の組み立て（`createSystem`）を使い、アウトボックスの配信（`dispatchAll`）だけをテストから手で進めて確かめる（`tests/cross-context-flow.test.ts`）。
   - 引き当て待ち → 確定
   - 在庫不足 → 取り消し（在庫は減らない）
   - 同じイベントを2回配信しても、在庫は1回しか減らない
+  - ワークフローの保存で障害が起きたら、処理済みの記録も取り消され、もう一度配信される
   - ハンドラーが失敗したメッセージは配信済みにならず、次回もう一度配信される

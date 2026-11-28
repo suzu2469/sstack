@@ -213,7 +213,7 @@ const acknowledgeOrder: AcknowledgeOrder = (createLetter, sendAcknowledgment) =>
 // ステップ4: イベントの作成（純粋関数）
 // ---------------------------------------------------------------
 
-const createEvents: CreateEvents = (pricedOrder, acknowledgment) => {
+const createEvents: CreateEvents = (pricedOrder) => {
   const billable: BillableOrderPlaced = {
     orderId: pricedOrder.orderId,
     billingAddress: pricedOrder.billingAddress,
@@ -223,15 +223,14 @@ const createEvents: CreateEvents = (pricedOrder, acknowledgment) => {
   const orderPlaced: PlaceOrderEvent = { kind: "OrderPlaced", order: pricedOrder };
   const billableEvents: readonly PlaceOrderEvent[] =
     BillingAmount.value(pricedOrder.amountToBill) > 0 ? [{ kind: "BillableOrderPlaced", billable }] : [];
-  const acknowledgmentEvents: readonly PlaceOrderEvent[] =
-    acknowledgment === undefined ? [] : [{ kind: "AcknowledgmentSent", acknowledgment }];
 
-  return [orderPlaced, ...billableEvents, ...acknowledgmentEvents];
+  return [orderPlaced, ...billableEvents];
 };
 
 // ---------------------------------------------------------------
-// ワークフロー全体
+// ワークフロー全体: 読み込み → 判断 → 保存 → 確認メール
 // 依存を先に受け取り、PlaceOrderWorkflow を返す。合成ルートで依存を渡して組み立てる。
+// 保存まで終えてから値を返すので、呼び出し側が保存を忘れることはない。
 // ---------------------------------------------------------------
 
 export const placeOrder =
@@ -246,10 +245,18 @@ export const placeOrder =
     const pricedOrder = priceOrder(deps.getProductPrice)(validatedOrder.value);
     if (!pricedOrder.ok) return err({ kind: "Pricing", error: pricedOrder.error });
 
+    // 業務ルール: 受け付けた注文は、在庫の引き当てを待つ状態から始まる（ルール15）
+    const events = createEvents(pricedOrder.value);
+    await deps.savePlacedOrder({ kind: "PendingStock", order: pricedOrder.value }, events);
+
+    // 確認メールはトランザクションに入れられない外部への副作用なので、保存が成功してから送る。
+    // 送れたかどうかは呼び出し元に返すだけで、他のコンテキストには知らせない（アウトボックスに記録しない）
     const acknowledgment = await acknowledgeOrder(
       deps.createOrderAcknowledgmentLetter,
       deps.sendOrderAcknowledgment,
     )(pricedOrder.value);
+    const acknowledgmentEvents: readonly PlaceOrderEvent[] =
+      acknowledgment === undefined ? [] : [{ kind: "AcknowledgmentSent", acknowledgment }];
 
-    return ok(createEvents(pricedOrder.value, acknowledgment));
+    return ok([...events, ...acknowledgmentEvents]);
   };

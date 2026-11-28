@@ -6,6 +6,7 @@ import type { OrderReference, StockProductCode, StockQuantity } from "../common/
 // 「在庫を引き当てる」ワークフロー（コマンド）
 // 注文コンテキストの OrderPlaced イベントを受けて動く（ルール15: ドメインをまたぐ更新はイベントで）。
 // 在庫が足りないのはエラーではなく業務上の結果なので、イベント（StockReservationFailed）として返す。
+// 読み込み（今の在庫）→ 判断（引き当てるか）→ 保存（引き当て後の在庫とイベント）までをワークフローが行う（ルール7）。
 // =====================================================================
 
 // ---- 入力 ----
@@ -27,9 +28,25 @@ export type ReserveStockEvent =
       readonly shortProducts: readonly StockProductCode[];
     };
 
-// ---- 依存（読み込み） ----
-export type GetAvailableStock = (productCode: StockProductCode) => StockQuantity;
+/** ある製品の在庫数 */
+export type StockLevel = { readonly productCode: StockProductCode; readonly quantity: StockQuantity };
+
+// ---- 依存（I/O） ----
+
+/** 製品の今の在庫数を読み込む */
+export type GetAvailableStock = (productCode: StockProductCode) => Promise<StockQuantity>;
+
+/**
+ * 引き当て後の在庫数と、他のコンテキストに知らせるイベントを、まとめて保存する。
+ * 引き当てなかったとき（在庫が足りなかったとき）は、在庫数は空でイベントだけを保存する。
+ * 全部保存されるか、何も保存されないかのどちらか（infrastructure がトランザクションとアウトボックスで実装する）。
+ */
+export type SaveStockReservation = (stock: readonly StockLevel[], event: ReserveStockEvent) => Promise<void>;
+
+export type ReserveStockDependencies = {
+  readonly getAvailableStock: GetAvailableStock;
+  readonly saveStockReservation: SaveStockReservation;
+};
 
 // ---- ワークフロー本体 ----
-// 在庫の減算は、ワークフローの外（infrastructure）でイベントを受けて、同じトランザクションで行う
-export type ReserveStockWorkflow = (command: ReserveStockCommand) => Result<ReserveStockEvent, ValidationError>;
+export type ReserveStockWorkflow = (command: ReserveStockCommand) => Promise<Result<ReserveStockEvent, ValidationError>>;

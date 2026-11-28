@@ -1,7 +1,7 @@
 import type { Actor, ProductVisibility } from "./catalog-types";
 
 // 誰が何を見てよいか、誰が何をしてよいかのポリシー（純粋関数）。
-// ワークフローだけでなく、薄いクエリ（infrastructure の product-queries.ts）からも必ずこれを通す（ルール11）。
+// ワークフローだけでなく、薄いクエリ（domain/product-queries.ts）からも必ずこれを通す（ルール11）。
 
 export const ProductAccessPolicy = {
   /** 公開中の製品は誰でも見られる。非公開の製品はカタログ管理者だけが見られる */

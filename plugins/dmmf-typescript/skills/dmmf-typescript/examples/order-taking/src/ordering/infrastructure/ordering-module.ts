@@ -3,22 +3,26 @@ import type { CatalogQueries } from "../../catalog/contracts";
 import type { MessageHandler, OutboxSource } from "../../messaging/outbox";
 import { applyStockReservation, type ApplyStockReservationWorkflow } from "../domain/apply-stock-reservation";
 import { OrderId } from "../domain/common/simple-types";
-import { placeOrder } from "../domain/place-order";
-import { createStockReservationHandlers } from "./apply-stock-reservation/stock-reservation-handlers";
+import { placeOrder, type PlaceOrderWorkflow } from "../domain/place-order";
+import {
+  createStockReservationHandlers,
+  type ApplyStockReservationIn,
+} from "./apply-stock-reservation/stock-reservation-handlers";
 import { OrderingDatabase } from "./ordering-database";
+import { findOrder, savePlacedOrder, saveResolvedOrder } from "./order-storage";
 import { checkProductCodeExists, getProductPrice } from "./place-order/catalog-adapter";
 import { toContract, toErrorDto, type PlaceOrderErrorDto } from "./place-order/event-mapping";
 import { fakeCheckAddressExists, fakeSendOrderAcknowledgment } from "./place-order/external-services";
 import { OrderFormDto, toUnvalidatedOrder } from "./place-order/order-form-dto";
-import { createPlaceOrderService, type PlaceOrderService } from "./place-order/place-order-service";
 
 // 注文コンテキストの入口。Host は compose と mapEndpoints を呼ぶだけにする。
 
 /** 注文コンテキストを組み立てた結果 */
 export type OrderingServices = {
   readonly database: OrderingDatabase;
-  /** 注文を受け付けて保存する（ワークフロー + 保存とアウトボックスへの記録） */
-  readonly placeOrder: PlaceOrderService;
+  /** 注文を受け付ける（保存とアウトボックスへの記録までワークフローが行う） */
+  readonly placeOrder: PlaceOrderWorkflow;
+  /** 在庫の引き当て結果を反映する（1回の呼び出しが1つのトランザクション） */
   readonly applyStockReservation: ApplyStockReservationWorkflow;
   /** アウトボックス（配信の対象） */
   readonly outbox: OutboxSource;
@@ -38,7 +42,7 @@ export const compose = (
 ): OrderingServices => {
   const database = new OrderingDatabase(); // 本番では DB 接続
 
-  const workflow = placeOrder({
+  const placeOrderWorkflow = placeOrder({
     checkProductCodeExists: checkProductCodeExists(catalog),
     checkAddressExists: fakeCheckAddressExists,
     getProductPrice: getProductPrice(catalog),
@@ -47,19 +51,24 @@ export const compose = (
       html: `<p>ご注文 ${OrderId.value(order.orderId)} を承りました。</p>`,
     }),
     sendOrderAcknowledgment: fakeSendOrderAcknowledgment(options.log),
+    savePlacedOrder: savePlacedOrder(database),
   });
+
+  // 読み込みから保存までを1つのトランザクションにするため、トランザクションごとに依存を渡して組み立てる
+  const applyStockReservationIn: ApplyStockReservationIn = (tx) =>
+    applyStockReservation({ findOrder: findOrder(tx), saveResolvedOrder: saveResolvedOrder(tx) });
 
   return {
     database,
-    placeOrder: createPlaceOrderService(workflow, database),
-    applyStockReservation,
+    placeOrder: placeOrderWorkflow,
+    applyStockReservation: (outcome) => database.transaction((tx) => applyStockReservationIn(tx)(outcome)),
     outbox: database.outboxSource,
-    handlers: createStockReservationHandlers(database, applyStockReservation),
+    handlers: createStockReservationHandlers(database, applyStockReservationIn, options.log),
   };
 };
 
 export const mapEndpoints = (ordering: OrderingServices, app: Hono): Hono => {
-  // 業務ルールのある処理なのでワークフロー（ルール11）
+  // HTTP の入口でするのは、DTO の検証と変換・ワークフローの呼び出し・応答への変換だけ（ルール8）
   // 注文は「在庫の引き当て待ち」として保存され、在庫コンテキストの結果を受けて確定か取り消しに進む（ルール15）
   app.post("/orders", async (c) => {
     const form = OrderFormDto.safeParse(await c.req.json().catch(() => undefined));

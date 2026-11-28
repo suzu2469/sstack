@@ -30,11 +30,19 @@ export type PricedOrder = {
 };
 
 // ---- 注文の状態 ----
+// 保存の依存（SavePlacedOrder など）が受け取れる状態を絞れるよう、状態ごとに名前を付けておく。
 
-export type OrderState =
-  /** 在庫の引き当て待ち */
-  | { readonly kind: "PendingStock"; readonly order: PricedOrder }
-  /** 確定（在庫を引き当て済み） */
-  | { readonly kind: "Confirmed"; readonly order: PricedOrder }
-  /** 取り消し（在庫が足りなかった） */
-  | { readonly kind: "Cancelled"; readonly order: PricedOrder; readonly shortProducts: readonly ProductCode[] };
+/** 在庫の引き当て待ち */
+export type PendingStockOrder = { readonly kind: "PendingStock"; readonly order: PricedOrder };
+
+/** 確定（在庫を引き当て済み） */
+export type ConfirmedOrder = { readonly kind: "Confirmed"; readonly order: PricedOrder };
+
+/** 取り消し（在庫が足りなかった） */
+export type CancelledOrder = {
+  readonly kind: "Cancelled";
+  readonly order: PricedOrder;
+  readonly shortProducts: readonly ProductCode[];
+};
+
+export type OrderState = PendingStockOrder | ConfirmedOrder | CancelledOrder;

@@ -3,9 +3,15 @@ import type { ValidationError } from "../../../shared-kernel/validation";
 import type { Actor, Product } from "../common/catalog-types";
 import { ProductAccessPolicy } from "../common/product-access-policy";
 import { CatalogProductCode, ProductName, UnitPrice } from "../common/simple-types";
-import type { ProductCodeExists, RegisterProductError, RegisterProductWorkflow, UnvalidatedProduct } from "./public-types";
+import type {
+  ProductCodeExists,
+  RegisterProductDependencies,
+  RegisterProductError,
+  RegisterProductWorkflow,
+  UnvalidatedProduct,
+} from "./public-types";
 
-// Authorize → Validate → EnsureUnique → ProductRegistered
+// Authorize → Validate → EnsureUnique → Save → ProductRegistered
 
 // 権限の確認は業務ルールなので、ワークフローの最初のステップにする
 const authorize = (actor: Actor): Result<Actor, RegisterProductError> =>
@@ -33,15 +39,17 @@ const ensureUnique = (productCodeExists: ProductCodeExists, product: Product): R
   productCodeExists(product.code) ? err({ kind: "DuplicateProductCode", productCode: product.code }) : ok(product);
 
 export const registerProduct =
-  (productCodeExists: ProductCodeExists): RegisterProductWorkflow =>
-  (command) => {
+  (deps: RegisterProductDependencies): RegisterProductWorkflow =>
+  async (command) => {
     const authorized = authorize(command.actor);
     if (!authorized.ok) return authorized;
     const product = mapError((error: ValidationError): RegisterProductError => ({ kind: "Validation", error }))(
       validateProduct(command.product),
     );
     if (!product.ok) return product;
-    const unique = ensureUnique(productCodeExists, product.value);
+    const unique = ensureUnique(deps.productCodeExists, product.value);
     if (!unique.ok) return unique;
+
+    await deps.saveProduct(unique.value);
     return ok({ kind: "ProductRegistered", product: unique.value });
   };

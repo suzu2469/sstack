@@ -23,7 +23,7 @@ export const createSystem = (
   // 各コンテキストを組み立てる。他のコンテキストには contracts の形（catalog.queries）だけを渡す
   const catalog = CatalogModule.compose();
   const ordering = OrderingModule.compose(catalog.queries, options);
-  const inventory = InventoryModule.compose(); // HTTP の入口はなく、注文のイベントを受けて動く
+  const inventory = InventoryModule.compose(options); // HTTP の入口はなく、注文のイベントを受けて動く
 
   const app = new Hono();
   CatalogModule.mapEndpoints(catalog, app); // カタログ: 製品の登録・見積もり（ワークフロー）と製品一覧（薄いクエリ）

@@ -21,10 +21,14 @@ export const StockQuantity = {
   value: (q: StockQuantity): number => q,
   create: (fieldName: string, input: number): Result<StockQuantity, ValidationError> =>
     ConstrainedType.createNumber(fieldName, (n) => n as StockQuantity, 0, 1_000_000, input),
+  zero: 0 as StockQuantity,
   sum: (quantities: readonly StockQuantity[]): StockQuantity =>
     quantities.reduce((total, q) => total + q, 0) as StockQuantity,
   /** 在庫（available）が、必要な数量（required）に足りないか */
   isShortOf: (required: StockQuantity, available: StockQuantity): boolean => available < required,
+  /** 引き当てた後の在庫。足りることを isShortOf で確かめてから呼ぶ（足りなければ 0） */
+  remainingAfter: (available: StockQuantity, reserved: StockQuantity): StockQuantity =>
+    Math.max(available - reserved, 0) as StockQuantity,
 } as const;
 
 /** 引き当ての対象の注文（注文コンテキストの OrderId を、在庫の言葉で表したもの） */

@@ -31,10 +31,10 @@ export const toRecord = (product: Product): ProductRecord => ({
   isPublished: ProductAccessPolicy.isOrderable(product.visibility),
 });
 
-export const toSummary = (record: ProductRecord): ProductSummary => ({
-  productCode: record.productCode,
-  name: record.name,
-  unitPrice: record.unitPrice,
+export const toSummary = (product: Product): ProductSummary => ({
+  productCode: CatalogProductCode.value(product.code),
+  name: ProductName.value(product.name),
+  unitPrice: UnitPrice.value(product.unitPrice),
 });
 
 export const toContract = (registered: ProductRegistered): ProductRegisteredDto => toRecord(registered.product);

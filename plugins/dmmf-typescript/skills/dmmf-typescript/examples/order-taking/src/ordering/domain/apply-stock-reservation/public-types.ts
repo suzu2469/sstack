@@ -1,11 +1,12 @@
 import type { Result } from "../../../lib/result";
-import type { OrderState, PricedOrder } from "../common/order-lifecycle";
+import type { CancelledOrder, ConfirmedOrder, OrderState, PricedOrder } from "../common/order-lifecycle";
 import type { OrderId, ProductCode } from "../common/simple-types";
 
 // =====================================================================
 // 「在庫の引き当て結果を注文に反映する」ワークフロー（コマンド）
 // 在庫コンテキストのイベントを受けて動く（ルール15）。
 // 在庫のイベントは腐敗防止層（infrastructure）で、注文の言葉（StockReservationOutcome）に変換されてから届く。
+// 読み込み（注文の今の状態）→ 判断（確定か取り消しか）→ 保存 までをワークフローが行う（ルール7）。
 // =====================================================================
 
 // ---- 入力 ----
@@ -13,22 +14,38 @@ export type StockReservationOutcome =
   | { readonly kind: "StockWasReserved"; readonly orderId: OrderId }
   | { readonly kind: "StockWasShort"; readonly orderId: OrderId; readonly shortProducts: readonly ProductCode[] };
 
-/** 現在の注文の状態は、ワークフローの外で読み込んで値として渡す（読み込み → 純粋な処理 → 書き込み） */
-export type ApplyStockReservationCommand = {
-  readonly currentState: OrderState;
-  readonly outcome: StockReservationOutcome;
-};
-
 // ---- 出力: イベント ----
 export type ApplyStockReservationEvent =
   | { readonly kind: "OrderConfirmed"; readonly order: PricedOrder }
   | { readonly kind: "OrderCancelled"; readonly order: PricedOrder; readonly shortProducts: readonly ProductCode[] };
 
 // ---- エラー ----
-/** すでに確定・取り消し済みの注文に結果が届いた（同じイベントの重複配信など） */
-export type OrderAlreadyResolved = { readonly kind: "OrderAlreadyResolved"; readonly orderId: OrderId };
+export type ApplyStockReservationError =
+  /** 注文が見つからない */
+  | { readonly kind: "OrderNotFound"; readonly orderId: OrderId }
+  /** すでに確定・取り消し済みの注文に結果が届いた（同じ注文に結果が2回届いた場合など） */
+  | { readonly kind: "OrderAlreadyResolved"; readonly orderId: OrderId };
+
+// ---- 依存（I/O） ----
+
+/** 注文の今の状態を読み込む */
+export type FindOrder = (orderId: OrderId) => Promise<OrderState | undefined>;
+
+/**
+ * 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。
+ * 全部保存されるか、何も保存されないかのどちらか（infrastructure がトランザクションとアウトボックスで実装する）。
+ */
+export type SaveResolvedOrder = (
+  order: ConfirmedOrder | CancelledOrder,
+  event: ApplyStockReservationEvent,
+) => Promise<void>;
+
+export type ApplyStockReservationDependencies = {
+  readonly findOrder: FindOrder;
+  readonly saveResolvedOrder: SaveResolvedOrder;
+};
 
 // ---- ワークフロー本体 ----
 export type ApplyStockReservationWorkflow = (
-  command: ApplyStockReservationCommand,
-) => Result<ApplyStockReservationEvent, OrderAlreadyResolved>;
+  outcome: StockReservationOutcome,
+) => Promise<Result<ApplyStockReservationEvent, ApplyStockReservationError>>;

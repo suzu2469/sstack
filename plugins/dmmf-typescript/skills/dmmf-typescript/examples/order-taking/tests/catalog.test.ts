@@ -3,6 +3,7 @@ import type { Actor, Product } from "../src/catalog/domain/common/catalog-types"
 import { ProductAccessPolicy } from "../src/catalog/domain/common/product-access-policy";
 import { CatalogProductCode, Money, ProductName, UnitPrice, UserId } from "../src/catalog/domain/common/simple-types";
 import { quotePrice } from "../src/catalog/domain/quote-price";
+import { findVisibleProduct, listVisibleProducts } from "../src/catalog/domain/product-queries";
 import { registerProduct, type RegisterProductCommand } from "../src/catalog/domain/register-product";
 import type { Result } from "../src/lib/result";
 
@@ -32,31 +33,61 @@ describe("ポリシー", () => {
   });
 });
 
+describe("薄いクエリ", () => {
+  const products = [product("W1234", 10, true), product("G999", 50, false)];
+  const codes = (list: readonly Product[]) => list.map((p) => CatalogProductCode.value(p.code));
+
+  it("一覧には、操作している人が見てよい製品だけが出る", () => {
+    expect(codes(listVisibleProducts(() => products)(shopper))).toEqual(["W1234"]);
+    expect(codes(listVisibleProducts(() => products)(admin))).toEqual(["W1234", "G999"]);
+  });
+
+  it("非公開の製品は、顧客には見つからない扱いになる", () => {
+    const find = findVisibleProduct((code) => products.find((p) => p.code === code));
+    const hidden = orFail(CatalogProductCode.create("ProductCode", "G999"));
+    expect(find(shopper, hidden)).toBeUndefined();
+    expect(find(admin, hidden)?.visibility).toBe("Hidden");
+  });
+});
+
 describe("製品の登録（コマンドのワークフロー）", () => {
-  const workflow = (existingCodes: readonly string[] = []) =>
-    registerProduct((code) => existingCodes.includes(CatalogProductCode.value(code)));
+  const workflow = (existingCodes: readonly string[] = [], saved: Product[] = []) =>
+    registerProduct({
+      productCodeExists: (code) => existingCodes.includes(CatalogProductCode.value(code)),
+      saveProduct: (registered) => {
+        saved.push(registered);
+        return Promise.resolve();
+      },
+    });
 
   const command = (actor: Actor, productCode = "W9999"): RegisterProductCommand => ({
     actor,
     product: { productCode, name: "新しいウィジェット", unitPrice: 12, publish: false },
   });
 
-  it("カタログ管理者なら登録できてイベントが返る", () => {
-    const registered = orFail(workflow()(command(admin)));
+  it("カタログ管理者なら登録でき、製品が保存されてイベントが返る", async () => {
+    const saved: Product[] = [];
+    const registered = orFail(await workflow([], saved)(command(admin)));
     expect(CatalogProductCode.value(registered.product.code)).toBe("W9999");
     expect(registered.product.visibility).toBe("Hidden");
+    expect(saved).toEqual([registered.product]);
   });
 
-  it("顧客は登録できない", () => {
-    expect(workflow()(command(shopper))).toMatchObject({ ok: false, error: { kind: "NotAuthorized" } });
+  it("顧客は登録できず、何も保存されない", async () => {
+    const saved: Product[] = [];
+    expect(await workflow([], saved)(command(shopper))).toMatchObject({ ok: false, error: { kind: "NotAuthorized" } });
+    expect(saved).toEqual([]);
   });
 
-  it("登録済みの製品コードは登録できない", () => {
-    expect(workflow(["W9999"])(command(admin))).toMatchObject({ ok: false, error: { kind: "DuplicateProductCode" } });
+  it("登録済みの製品コードは登録できない", async () => {
+    expect(await workflow(["W9999"])(command(admin))).toMatchObject({
+      ok: false,
+      error: { kind: "DuplicateProductCode" },
+    });
   });
 
-  it("製品コードの形式が不正なら検証エラー", () => {
-    expect(workflow()(command(admin, "X1"))).toMatchObject({
+  it("製品コードの形式が不正なら検証エラー", async () => {
+    expect(await workflow()(command(admin, "X1"))).toMatchObject({
       ok: false,
       error: { kind: "Validation", error: { fieldName: "ProductCode" } },
     });
