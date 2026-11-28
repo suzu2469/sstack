@@ -47,13 +47,15 @@ public sealed record ProductSummary(string ProductCode, string Name, decimal Uni
 
 public interface ICatalogQueries
 {
-    ProductSummary? FindByCode(string productCode);
-    IReadOnlyList<ProductSummary> List();
+    /// <summary>注文できる（公開中の）製品を探す</summary>
+    ProductSummary? FindOrderableByCode(string productCode);
 }
 
 // Catalog.Infrastructure — 実装と登録はカタログ側
-internal sealed class ProductQueries(ProductStore store) : ICatalogQueries { ... }
-services.AddScoped<ICatalogQueries, ProductQueries>();   // AddCatalog() の中
+// 何を返すか（注文できる製品だけ）は Catalog.Domain/Queries/ProductQueries.cs の FindOrderable が決め、
+// Infrastructure は契約の形との変換だけを行う
+internal sealed class CatalogQueries(FindOrderableProduct findOrderable) : ICatalogQueries { ... }
+services.AddScoped<ICatalogQueries, CatalogQueries>();   // AddCatalog() の中
 ```
 
 ### 3. 使う側の Infrastructure 層の腐敗防止層でつなぐ
@@ -62,10 +64,10 @@ services.AddScoped<ICatalogQueries, ProductQueries>();   // AddCatalog() の中
 // Ordering.Infrastructure — Catalog.Contracts だけを参照し、注文の delegate 型に合わせて変換する
 internal sealed class CatalogAdapter(ICatalogQueries catalog)
 {
-    public bool Exists(ProductCode productCode) => catalog.FindByCode(productCode.Code) is not null;
+    public bool Exists(ProductCode productCode) => catalog.FindOrderableByCode(productCode.Code) is not null;
 
     public Price GetPrice(ProductCode productCode) =>
-        catalog.FindByCode(productCode.Code) is { } product
+        catalog.FindOrderableByCode(productCode.Code) is { } product
             ? Price.Create("Price", product.UnitPrice).ValueOrThrow()
             : throw new InvalidOperationException(...);
 }

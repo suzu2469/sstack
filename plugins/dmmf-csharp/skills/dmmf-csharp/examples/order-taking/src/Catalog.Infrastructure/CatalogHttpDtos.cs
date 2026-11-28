@@ -1,3 +1,4 @@
+using Catalog.Domain.Common;
 using Catalog.Domain.QuotePrice;
 using Catalog.Domain.RegisterProduct;
 
@@ -8,6 +9,13 @@ namespace Catalog.Infrastructure;
 public sealed record RegisterProductRequest(string? ProductCode, string? Name, decimal UnitPrice, bool Publish)
 {
     public UnvalidatedProduct ToUnvalidated() => new(ProductCode, Name, UnitPrice, Publish);
+}
+
+/// <summary>画面に返す製品の一覧の行（HTTP の出力。カタログの外には公開しない）</summary>
+public sealed record ProductListItemDto(string ProductCode, string Name, decimal UnitPrice, bool IsPublished)
+{
+    public static ProductListItemDto From(Product product) =>
+        new(product.Code.Value, product.Name.Value, product.UnitPrice.Value, ProductAccessPolicy.IsOrderable(product.Visibility));
 }
 
 public sealed record QuoteLineRequest(string? ProductCode, decimal Quantity);

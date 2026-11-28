@@ -17,6 +17,7 @@ internal static class PlaceOrderCompositionRoot
         services.AddScoped<CatalogAdapter>();
         services.AddScoped<AddressValidationClient>();
         services.AddScoped<EmailSender>();
+        //    （保存の依存の実装 OrderStore は、コンテキストの AddOrdering() で登録する）
 
         // 2. それらを解決して、ワークフローの delegate を組み立てて登録する
         services.AddScoped<PlaceOrderWorkflow>(sp =>
@@ -24,13 +25,15 @@ internal static class PlaceOrderCompositionRoot
             var catalog = sp.GetRequiredService<CatalogAdapter>();
             var addresses = sp.GetRequiredService<AddressValidationClient>();
             var email = sp.GetRequiredService<EmailSender>();
+            var orders = sp.GetRequiredService<OrderStore>();
 
             return Workflow.Create(
                 checkProductCodeExists: catalog.Exists,
                 checkAddressExists: addresses.CheckAsync,
                 getProductPrice: catalog.GetPrice,
                 createAcknowledgmentLetter: AcknowledgmentLetter.Create,
-                sendAcknowledgment: email.SendAsync);
+                sendAcknowledgment: email.SendAsync,
+                savePlacedOrder: orders.SavePlacedAsync);   // 保存も依存。ワークフローの中で呼ばれる
         });
 
         return services;
@@ -44,6 +47,9 @@ public static class OrderingModule
 {
     public static IServiceCollection AddOrdering(this IServiceCollection services)
     {
+        services.AddSingleton<OrderingDatabase>();
+        services.AddScoped<OrderingSession>();   // 本番では DbContext（Scoped）
+        services.AddScoped<OrderStore>();        // ワークフローの保存・読み込みの依存の実装
         services.AddPlaceOrderWorkflow();
         return services;
     }
@@ -71,6 +77,7 @@ app.MapOrderingEndpoints();
 - **ドメインの依存（`CheckProductCodeExists` など）は個別に登録しない。** 組み立てはワークフローのファクトリの中で行い、何がどの実装につながっているかを1か所で読めるようにする。
 - **インフラのクラスにはメソッドを用意し、メソッドグループで渡す。** `catalog.Exists` のように渡せば、delegate 型への変換はコンパイラが確認する。インフラのクラスがドメインのインターフェースを実装する必要はない。
 - **他のコンテキストのものは、相手の Contracts（`ICatalogQueries` など）を腐敗防止層で包んでから渡す。** 相手の Contracts の実装は、相手の `AddCatalog()` が登録する。
+- **保存の依存の実装は、Scoped の `DbContext` を使うクラスのメソッドにする。** `OrderStore.SavePlacedAsync` のように、状態とアウトボックスを `DbContext` に追加して `SaveChangesAsync` を呼ぶ（1回の呼び出しが1つのトランザクション）。同じスコープのハンドラーが記録した処理済みのメッセージ ID も、同じ `SaveChangesAsync` に入る。エンドポイントやハンドラーで `SaveChanges` を呼んで保存の順番を決めない（アプリケーションの振る舞いを Infrastructure に書かない。ルール7）。
 - **ライフタイムは依存の中で最も短いものに合わせる。** `DbContext` を使う実装が Scoped なら、ワークフローの delegate も Scoped にする。Singleton にすると、Scoped の依存を閉じ込めてしまう（captive dependency）。
 - **登録コードはワークフローごとの拡張メソッド（`AddPlaceOrderWorkflow()`）にまとめ、コンテキストの `AddOrdering()` から呼ぶ。** Host は `AddOrdering()` を呼ぶだけにする。
 - **ドメインに DI を持ち込まない。** `IServiceProvider`、`GetRequiredService`、`[FromServices]`、コンストラクタ注入のサービスクラスはドメイン層に書かない。サービスロケーター（ドメインの中で `IServiceProvider` から取り出す）は禁止。
@@ -79,5 +86,5 @@ app.MapOrderingEndpoints();
 ## 同期の依存と非同期の依存
 
 本の例では `CheckProductCodeExists` や `GetProductPrice` は同期の関数だが、本番で DB を引くなら同期のままにはしない。次のどちらかにする。
-- 先に必要なデータ（製品の一覧や価格表など）を非同期で読み込み、値としてワークフローに渡す（読み込み → 純粋な処理 → 書き込み）。
-- delegate を `Task<...>` を返す形に変え、ワークフローの中で `await` する。
+- delegate を `Task<...>` を返す形に変え、ワークフローの中で `await` する（お手本の `GetAvailableStock`、`FindOrder`）。
+- 必要なデータ（製品の一覧や価格表など）をまとめて読み込む delegate を作り、ワークフローの最初に呼んで、その後の判断を純粋関数にする。どちらの場合も、読み込みはワークフローの中で行う（呼び出し側が読み込んで値で渡す形にすると、何を読むかが Infrastructure に漏れる）。

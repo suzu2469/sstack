@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
 using Ordering.Infrastructure;
-using Ordering.Infrastructure.PlaceOrder;
 using SharedKernel;
 
 namespace OrderTaking.Tests;
@@ -39,7 +38,7 @@ public sealed class CrossContextFlowTests : IDisposable
         var order = new UnvalidatedOrder(orderId, new UnvalidatedCustomerInfo("太郎", "山田", "taro@example.com"),
             address, address, [new UnvalidatedOrderLine("LINE-1", productCode, quantity)]);
 
-        var result = await scope.ServiceProvider.GetRequiredService<PlaceOrderService>().ExecuteAsync(order);
+        var result = await scope.ServiceProvider.GetRequiredService<PlaceOrderWorkflow>()(order);
         Assert.IsType<Ok<IReadOnlyList<PlaceOrderEvent>>>(result.Value);
     }
 
@@ -96,5 +95,32 @@ public sealed class CrossContextFlowTests : IDisposable
 
         Assert.Equal(97m, Stock.AvailableOf("W1234"));
         Assert.IsType<ConfirmedOrder>(OrderOf("ORDER-3").Value);
+    }
+
+    [Fact]
+    public async Task 配信済みにする前に落ちても_もう一度配信され_在庫は1回しか減らない()
+    {
+        await PlaceOrderAsync("ORDER-4", "W1234", 1m);
+        var orderPlaced = Orders.GetPending().First(m => m.Payload is Ordering.Contracts.OrderPlacedDto);
+
+        // 在庫側の処理は終わったが、配信済みにする前にプロセスが落ちた
+        using (var scope = provider.CreateScope())
+        {
+            var handler = scope.ServiceProvider.GetServices<IMessageHandler>().Single(h => h.CanHandle(orderPlaced.Payload));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => FailAfter(handler.HandleAsync(orderPlaced)));
+        }
+        Assert.IsType<PendingStockOrder>(OrderOf("ORDER-4").Value);
+
+        await DispatchAllAsync(); // 配信済みになっていないので OrderPlaced がもう一度届くが、処理済みなので何もしない
+
+        Assert.IsType<ConfirmedOrder>(OrderOf("ORDER-4").Value);
+        Assert.Equal(99m, Stock.AvailableOf("W1234"));
+    }
+
+    // ハンドラーは成功したが、その後で配信が失敗した場合（配信済みの記録の前に落ちた）を再現する
+    private static async Task FailAfter(Task handling)
+    {
+        await handling;
+        throw new InvalidOperationException("配信済みにする前にプロセスが落ちた");
     }
 }

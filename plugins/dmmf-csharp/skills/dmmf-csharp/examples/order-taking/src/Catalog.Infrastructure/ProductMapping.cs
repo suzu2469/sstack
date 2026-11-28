@@ -23,8 +23,8 @@ internal static class ProductMapping
         new(product.Code.Value, product.Name.Value, product.UnitPrice.Value,
             ProductAccessPolicy.IsOrderable(product.Visibility));
 
-    public static ProductSummary ToSummary(ProductRecord record) =>
-        new(record.ProductCode, record.Name, record.UnitPrice);
+    public static ProductSummary ToSummary(Product product) =>
+        new(product.Code.Value, product.Name.Value, product.UnitPrice.Value);
 
     public static ProductRegisteredDto ToContract(ProductRegistered registered) =>
         new(registered.Product.Code.Value, registered.Product.Name.Value, registered.Product.UnitPrice.Value,

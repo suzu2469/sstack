@@ -4,28 +4,48 @@ using SharedKernel;
 
 namespace Ordering.Domain.ApplyStockReservation;
 
-// 業務ルール: 引き当て待ちの注文だけが、確定か取り消しに進める
+// 読み込み → 判断（純粋関数）→ 保存
 public static class ApplyStockReservationImplementation
 {
-    public static ApplyStockReservationWorkflow Create() =>
-        command => command.CurrentState switch
+    public static ApplyStockReservationWorkflow Create(FindOrder findOrder, SaveResolvedOrder saveResolvedOrder) =>
+        async outcome =>
         {
-            PendingStockOrder pending => Apply(pending, command.Outcome),
-            ConfirmedOrder confirmed => AlreadyResolved(confirmed.Order.OrderId),
-            CancelledOrder cancelled => AlreadyResolved(cancelled.Order.OrderId),
-            null => throw new UnreachableException(),
+            var current = await findOrder(outcome.OrderId);
+            if (!current.HasValue)
+                return new Err<ApplyStockReservationError>(new OrderNotFound(outcome.OrderId));
+
+            return await Resolve(current.GetValueOrDefault(), outcome).MapAsync(async applied =>
+            {
+                await saveResolvedOrder(NewState(applied), applied);
+                return applied;
+            });
         };
 
-    private static Result<ApplyStockReservationEvent, OrderAlreadyResolved> Apply(
-        PendingStockOrder pending, StockReservationOutcome outcome) => outcome switch
+    // 業務ルール: 引き当て待ちの注文だけが、確定か取り消しに進める
+    private static Result<ApplyStockReservationEvent, ApplyStockReservationError> Resolve(
+        OrderState currentState, StockReservationOutcome outcome) => currentState switch
     {
-        StockWasReserved => new Ok<ApplyStockReservationEvent>(
-            new OrderConfirmed(new ConfirmedOrder(pending.Order))),
-        StockWasShort shortage => new Ok<ApplyStockReservationEvent>(
-            new OrderCancelled(new CancelledOrder(pending.Order, shortage.ShortProducts))),
+        PendingStockOrder pending => new Ok<ApplyStockReservationEvent>(Decide(pending, outcome)),
+        ConfirmedOrder confirmed => AlreadyResolved(confirmed.Order.OrderId),
+        CancelledOrder cancelled => AlreadyResolved(cancelled.Order.OrderId),
         null => throw new UnreachableException(),
     };
 
-    private static Result<ApplyStockReservationEvent, OrderAlreadyResolved> AlreadyResolved(OrderId orderId) =>
-        new Err<OrderAlreadyResolved>(new OrderAlreadyResolved(orderId));
+    private static ApplyStockReservationEvent Decide(PendingStockOrder pending, StockReservationOutcome outcome) =>
+        outcome switch
+        {
+            StockWasReserved => new OrderConfirmed(new ConfirmedOrder(pending.Order)),
+            StockWasShort shortage => new OrderCancelled(new CancelledOrder(pending.Order, shortage.ShortProducts)),
+            null => throw new UnreachableException(),
+        };
+
+    private static OrderState NewState(ApplyStockReservationEvent applied) => applied switch
+    {
+        OrderConfirmed e => e.Order,
+        OrderCancelled e => e.Order,
+        null => throw new UnreachableException(),
+    };
+
+    private static Result<ApplyStockReservationEvent, ApplyStockReservationError> AlreadyResolved(OrderId orderId) =>
+        new Err<ApplyStockReservationError>(new OrderAlreadyResolved(orderId));
 }

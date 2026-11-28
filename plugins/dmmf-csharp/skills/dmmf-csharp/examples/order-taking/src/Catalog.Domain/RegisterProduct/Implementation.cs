@@ -3,15 +3,24 @@ using SharedKernel;
 
 namespace Catalog.Domain.RegisterProduct;
 
-// Authorize → Validate → EnsureUnique → ProductRegistered
+// Authorize → Validate → EnsureUnique → Save → ProductRegistered
 public static class RegisterProductImplementation
 {
-    public static RegisterProductWorkflow Create(ProductCodeExists productCodeExists) =>
-        command =>
-            from admin in Authorize(command.Actor)
-            from product in ValidateProduct(command.Product).MapError(e => (RegisterProductError)e)
-            from code in EnsureUnique(productCodeExists, product.Code)
-            select new ProductRegistered(product);
+    public static RegisterProductWorkflow Create(ProductCodeExists productCodeExists, SaveProduct saveProduct) =>
+        async command =>
+        {
+            var registrable =
+                from admin in Authorize(command.Actor)
+                from product in ValidateProduct(command.Product).MapError(e => (RegisterProductError)e)
+                from code in EnsureUnique(productCodeExists, product.Code)
+                select product;
+
+            return await registrable.MapAsync(async product =>
+            {
+                await saveProduct(product);
+                return new ProductRegistered(product);
+            });
+        };
 
     // 権限の確認は業務ルールなので、ワークフローの最初のステップにする
     private static Result<Actor, RegisterProductError> Authorize(Actor actor) =>

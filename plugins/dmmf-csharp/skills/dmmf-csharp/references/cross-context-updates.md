@@ -3,6 +3,7 @@
 1つのリクエストで、複数のコンテキストのデータを更新したくなったときの扱い方。
 基本は「**1つのトランザクションで更新するのは1つのコンテキストだけ**。ほかのコンテキストへは**イベントで伝え、少し遅れて整合させる**（結果整合）」。
 実物は `examples/order-taking/`（注文 → 在庫の引き当て → 注文の確定 or 取り消し）。
+お手本の DB はメモリ上の仮実装で、`OrderingSession` / `InventorySession`（本番では Scoped の `DbContext`）が書き込みをため、`SaveChangesAsync` で1つのトランザクションとしてまとめて反映する。
 
 ## 判断の流れ
 
@@ -21,24 +22,29 @@
 ```
 注文コンテキスト                                   在庫コンテキスト
 ──────────────────────────────                    ──────────────────────────────
-POST /orders
-  PlaceOrder（純粋）
-  ┌ 1つのトランザクション ─────────┐
-  │ 注文を保存（PendingStockOrder）│
-  │ OrderPlaced をアウトボックスへ  │
-  └──────────────────────────┘
-                         ── OrderPlaced ──▶     OrderPlacedHandler
-                                                   処理済みなら何もしない（冪等）
-                                                   ReserveStock（純粋）
-                                                   ┌ 1つのトランザクション ───────────┐
-                                                   │ 在庫を減らす（引き当てたときだけ）│
-                                                   │ StockReserved / Failed を記録     │
-                                                   │ 処理済みのメッセージ ID を記録    │
-                                                   └────────────────────────────┘
+POST /orders（リクエストのスコープ）
+  PlaceOrder（ワークフロー）
+    検証・価格計算
+    savePlacedOrder ┌ SaveChanges（1つのトランザクション）┐
+                    │ 注文を保存（PendingStockOrder）     │
+                    │ OrderPlaced をアウトボックスへ       │
+                    └─────────────────────────────┘
+    確認メールを送る（保存の後）
+                         ── OrderPlaced ──▶     OrderPlacedHandler（メッセージのスコープ）
+                                                  処理済みなら何もしない（ReceiveOnceAsync）
+                                                  ReserveStock（ワークフロー）
+                                                    在庫を読む → 判断 →
+                                                    saveStockReservation
+                                                  ┌ SaveChanges（1つのトランザクション）┐
+                                                  │ 引き当て後の在庫                    │
+                                                  │ StockReserved / Failed を記録        │
+                                                  │ 処理済みのメッセージ ID を記録       │
+                                                  └─────────────────────────────┘
 StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ──
-  処理済みなら何もしない（冪等）
-  ApplyStockReservation（純粋）
-  ┌ 1つのトランザクション ─────────────────┐
+  処理済みなら何もしない（ReceiveOnceAsync）
+  ApplyStockReservation（ワークフロー）
+    注文を読む → 判断 → saveResolvedOrder
+  ┌ SaveChanges（1つのトランザクション）──────┐
   │ 注文を ConfirmedOrder / CancelledOrder に │
   │ OrderConfirmed / Cancelled を記録         │
   │ 処理済みのメッセージ ID を記録            │
@@ -47,73 +53,73 @@ StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ─
 
 ### 決まりごと
 
-1. **ワークフローは純粋なまま。** イベントを返すだけで、保存も送信もしない。保存とアウトボックスへの記録は Infrastructure で行う（`PlaceOrderService`）。
-2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`OutboxRelay`）が配信する。
-3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。処理済みのメッセージ ID を、自分の状態の更新と同じトランザクションで記録し、2回目は何もしない（`OrderPlacedHandler`、`StockReservationApplier`）。
-4. **待っている間の状態を、業務上の正式な状態として型で表す（ルール4）。** `PendingStockOrder` → `ConfirmedOrder` / `CancelledOrder`。「確定済みの注文に結果が届いた」もドメインのエラー（`OrderAlreadyResolved`）として表し、Infrastructure では処理済みにして何もしない。
-5. **相手から届いた業務上の失敗は、エラーではなくイベントにする。** 「在庫が足りない」は在庫コンテキストにとって正常な結果なので、`StockReservationFailed` イベントとして返す。
-6. **受け取ったイベントは、受け取る側の腐敗防止層で自分の言葉に変換する（ルール12）。** 在庫の `StockReservedDto` は、注文の `StockWasReserved` に変換してからワークフローに渡す（`InventoryAdapter`）。
-7. **公開するイベントは Contracts に置く。** 受け取る側は送る側の Contracts だけを参照する。
+1. **ワークフローが保存まで行う（ルール7）。** 読み込み・判断・保存の順番はワークフローが決め、I/O はすべて依存の delegate を通す。保存の依存は「状態と、他に知らせるイベントをまとめて保存する」delegate（`SavePlacedOrder`、`SaveResolvedOrder`、`SaveStockReservation`）にする。Infrastructure は「どう保存するか」（`DbContext` への追加、アウトボックスへの記録、契約の DTO への変換、`SaveChangesAsync`）だけを実装する（`OrderStore`、`StockStore`）。
+2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`OutboxRelay`）が配信する。メール送信のようにトランザクションに入れられない副作用は、保存の後に行う。
+3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。ハンドラーは `Inbox.ReceiveOnceAsync`（`Messaging/Inbox.cs`）で処理済みのメッセージ ID を確かめて記録し、その中でワークフローを呼ぶ。
+4. **処理済みの記録とワークフローの保存を、同じ `SaveChanges` に入れる。** `OutboxRelay` はメッセージごとに DI のスコープを作るので、ハンドラーとワークフローの依存は同じ Scoped の `DbContext`（お手本では `OrderingSession`）を使う。ハンドラーが記録した処理済みのメッセージ ID は、ワークフローの保存の `SaveChangesAsync` で一緒に反映される。ワークフローが保存しなかったとき（ドメインのエラー）は、`ReceiveOnceAsync` の最後に処理済みの記録だけを反映する。
+5. **ハンドラーに業務の判断を書かない。** ハンドラーがするのは、腐敗防止層での変換・重複の除外・ワークフローの呼び出しだけ。ワークフローが返したドメインのエラー（`OrderAlreadyResolved` など）は、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。例外（インフラの障害）だけが何も反映されずに終わり、もう一度配信される。
+6. **待っている間の状態を、業務上の正式な状態として型で表す（ルール4）。** `PendingStockOrder` → `ConfirmedOrder` / `CancelledOrder`。保存の依存が受け取れる状態も、この型で絞る（`SavePlacedOrder` は引き当て待ちの注文だけ）。
+7. **相手から届いた業務上の失敗は、エラーではなくイベントにする。** 「在庫が足りない」は在庫コンテキストにとって正常な結果なので、`StockReservationFailed` イベントとして返す。
+8. **受け取ったイベントは、受け取る側の腐敗防止層で自分の言葉に変換する（ルール12）。** 在庫の `StockReservedDto` は、注文の `StockWasReserved` に変換してからワークフローに渡す（`InventoryAdapter`）。
+9. **公開するイベントは Contracts に置く。** 受け取る側は送る側の Contracts だけを参照する。
 
 ```csharp
-// Ordering.Infrastructure/PlaceOrder/PlaceOrderService.cs — 保存とアウトボックスを1つのトランザクションで
-var result = await placeOrder(order);
-if (result is Ok<IReadOnlyList<PlaceOrderEvent>> ok)
+// Ordering.Domain/PlaceOrder/Workflow.cs — ワークフローが保存まで行う
+var events = CreateEvents(order);
+await savePlacedOrder(new PendingStockOrder(order), events);
+var acknowledgment = await AcknowledgeOrder(createAcknowledgmentLetter, sendAcknowledgment, order);   // 保存が成功してから送る
+
+// Ordering.Infrastructure/OrderStore.cs — 「どう保存するか」だけを実装する（SavePlacedOrder に合うメソッド）
+public Task SavePlacedAsync(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events)
 {
-    database.Commit(transaction =>
-    {
-        foreach (var domainEvent in ok.Value)
-        {
-            if (domainEvent is OrderPlaced placed)
-                transaction.SaveOrder(new PendingStockOrder(placed.Order));
-            transaction.AddToOutbox(EventMapping.ToContract(domainEvent).Data);
-        }
-    });
+    session.SaveOrder(order);
+    foreach (var placed in events)
+        session.AddToOutbox(EventMapping.ToContract(placed).Data);   // 同じトランザクションでアウトボックスへ
+    return session.SaveChangesAsync();
 }
 ```
 
 ```csharp
-// Inventory.Infrastructure/OrderPlacedHandler.cs — 冪等な受け取り
-if (database.IsProcessed(messageId)) return Task.CompletedTask;
-
-var result = reserveStock(ToCommand(orderPlaced));   // 腐敗防止層で在庫の言葉に変換してから
-database.Commit(transaction =>
-{
-    transaction.MarkProcessed(messageId);             // 処理済みの記録も同じトランザクションで
-    ...在庫の減算とイベントの記録...
-});
+// Inventory.Infrastructure/OrderPlacedHandler.cs — 変換・重複の除外・呼び出しだけ
+protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
+    Inbox.ReceiveOnceAsync(session, messageId, async () =>
+    {
+        var result = await reserveStock(ToCommand(orderPlaced));   // 腐敗防止層で在庫の言葉に変換してから
+        if (result is Err<ValidationError> err) logger.LogWarning(...);   // ドメインのエラーは処理済みにして記録だけ
+    });
 ```
 
 ### 本番に持っていくとき
 
-- お手本の `XxxDatabase.Commit` は、本番では `DbContext.SaveChanges()`（1回の呼び出しが1つのトランザクション）や `BeginTransaction` に置き換える。アウトボックスと処理済みメッセージは、そのコンテキストの DB のテーブルにする。
+- お手本の `XxxSession` は、本番では Scoped の `DbContext` に置き換える。`SaveChangesAsync` の1回の呼び出しが1つのトランザクションになる。アウトボックスと処理済みメッセージは、そのコンテキストの DB のテーブル（`DbSet`）にする。
+- 読んでから保存するまでの間に他の処理が同じ行を書き換えるおそれがあるなら、同時実行制御（行のバージョン列による楽観的同時実行制御など）を入れる。競合したら例外になり、メッセージはもう一度配信される。
 - `OutboxRelay` は、本番ではメッセージブローカー（Azure Service Bus、RabbitMQ など）に送る形にしてよい。その場合も「アウトボックスに記録 → コミット後に送信」の形は変えない。
-- 配信の失敗が続くメッセージは、デッドレターに移して調査する。
+- 配信の失敗が続くメッセージや、ドメインのエラーで処理できなかったメッセージは、デッドレターに移して調査する。
 
 ## ② プロセス層で1つのトランザクションにまとめる（例外）
 
 同じ DB を使っていて、遅れている間の状態を業務として説明できない場合だけ使う。
-ワークフローが「保存しない純粋な関数」なので、両方のワークフローを先に実行し、結果をまとめて保存できる。
+プロセス層で1つのトランザクションを始め、その中で両方のコンテキストのワークフローを順に呼ぶ。どちらかがドメインのエラーを返したら、トランザクションを確定せずに終える（何も反映されない）。
 
 ```csharp
 // Processes/Checkout — 注文と在庫を同時に確定しなければならない場合だけ（理由をコメントに書く）
-// 各コンテキストは、判断だけして「変更内容」を返す操作を Contracts に公開する
+// 両コンテキストが同じ DB（同じ接続）を使っている前提。各ワークフローの保存は、外側のトランザクションに参加する
 public sealed class CheckoutProcess(
-    IOrderingDecisions ordering,     // Ordering.Contracts
-    IInventoryDecisions inventory,   // Inventory.Contracts
-    IUnitOfWork unitOfWork)          // 両コンテキストが同じ DB を使っている前提
+    PlaceOrderWorkflow placeOrder,       // 各コンテキストが Contracts で公開する入口
+    ReserveStockWorkflow reserveStock,
+    SharedDatabase database)
 {
     public async Task<Result<CheckoutCompleted, CheckoutError>> ExecuteAsync(CheckoutCommand command)
     {
-        // 1. 両方のワークフローを実行する（どちらも純粋。まだ何も保存していない）
-        var order = await ordering.DecidePlaceOrder(command.Order);
-        if (order is Err<OrderingRejected> orderError) return ...;
+        await using var transaction = await database.BeginTransactionAsync();
 
-        var stock = inventory.DecideReservation(order.Value.Lines);
-        if (stock is Err<StockRejected> stockError) return ...;   // 何も保存しないので、取り消し処理は要らない
+        var order = await placeOrder(command.Order);
+        if (order is Err<PlaceOrderError> orderError) return ...;   // Commit しないので、何も反映されない
 
-        // 2. 両方の変更を1つのトランザクションで保存する
-        await unitOfWork.SaveAsync(order.Value.Changes, stock.Value.Changes);
+        var stock = await reserveStock(ToReservation(order));
+        if (stock is Err<ValidationError> stockError) return ...;   // 注文の保存も反映されない
+
+        await transaction.CommitAsync();
         return ...;
     }
 }
@@ -145,8 +151,9 @@ DB やサービスが分かれていて、1つのトランザクションにで�
 
 ## テスト
 
-- ワークフローは純粋なので、単体テストでは依存をラムダで渡すだけでよい（`StockReservationTests.cs`）。
+- ワークフローの依存は delegate なので、単体テストでは読み込みにメモリ上の値を返し、保存の依存は渡された内容をリストに記録して確かめる（`StockReservationTests.cs`、`PlaceOrderTests.cs`）。「エラーなら何も保存しない」「保存に失敗したら確認メールを送らない」も確かめる。
 - 流れ全体は、実際の DI の登録を使い、アウトボックスの配信だけをテストから手で進めて確かめる（`CrossContextFlowTests.cs`）。
   - 引き当て待ち → 確定
   - 在庫不足 → 取り消し（在庫は減らない）
   - 同じイベントを2回配信しても、在庫は1回しか減らない
+  - 配信済みにする前に落ちてもう一度配信されても、在庫は1回しか減らない

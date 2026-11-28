@@ -1,4 +1,5 @@
 using Catalog.Domain.Common;
+using Catalog.Domain.Queries;
 using Catalog.Domain.QuotePrice;
 using Catalog.Domain.RegisterProduct;
 using SharedKernel;
@@ -29,46 +30,80 @@ public class CatalogTests
         Assert.True(ProductAccessPolicy.CanView(new Anonymous(), new Published()));
     }
 
+    // ---- 薄いクエリ ----
+
+    [Fact]
+    public void 一覧には操作している人が見てよい製品だけが出る()
+    {
+        var products = new[] { CreateProduct("W1234", 10m, published: true), CreateProduct("G999", 50m, published: false) };
+        var listVisible = ProductQueries.ListVisible(() => products);
+
+        Assert.Equal(new[] { "W1234" }, listVisible(Shopper).Select(p => p.Code.Value));
+        Assert.Equal(new[] { "W1234", "G999" }, listVisible(Admin).Select(p => p.Code.Value));
+    }
+
+    [Fact]
+    public void 非公開の製品は顧客には見つからない扱いになる()
+    {
+        var hidden = CreateProduct("G999", 50m, published: false);
+        var findVisible = ProductQueries.FindVisible(code => code == hidden.Code ? hidden : null);
+
+        Assert.Null(findVisible(Shopper, hidden.Code));
+        Assert.NotNull(findVisible(Admin, hidden.Code));
+    }
+
     // ---- 製品の登録（コマンドのワークフロー） ----
 
-    private static RegisterProductWorkflow CreateRegisterProduct(params string[] existingCodes) =>
-        RegisterProductImplementation.Create(productCodeExists: code => existingCodes.Contains(code.Value));
+    private static RegisterProductWorkflow CreateRegisterProduct(List<Product>? saved = null, params string[] existingCodes) =>
+        RegisterProductImplementation.Create(
+            productCodeExists: code => existingCodes.Contains(code.Value),
+            saveProduct: product =>
+            {
+                saved?.Add(product);
+                return Task.CompletedTask;
+            });
 
     private static RegisterProductCommand Command(Actor actor, string code = "W9999") =>
         new(actor, new UnvalidatedProduct(code, "新しいウィジェット", 12m, Publish: false));
 
     [Fact]
-    public void カタログ管理者なら登録できてイベントが返る()
+    public async Task カタログ管理者なら登録でき_製品が保存されてイベントが返る()
     {
-        var result = CreateRegisterProduct()(Command(Admin));
+        var saved = new List<Product>();
+
+        var result = await CreateRegisterProduct(saved)(Command(Admin));
 
         var registered = Assert.IsType<Ok<ProductRegistered>>(result.Value).Value;
         Assert.Equal("W9999", registered.Product.Code.Value);
         Assert.IsType<Hidden>(registered.Product.Visibility.Value);
+        Assert.Equal(registered.Product, Assert.Single(saved));
     }
 
     [Fact]
-    public void 顧客は登録できない()
+    public async Task 顧客は登録できず_何も保存されない()
     {
-        var result = CreateRegisterProduct()(Command(Shopper));
+        var saved = new List<Product>();
+
+        var result = await CreateRegisterProduct(saved)(Command(Shopper));
 
         var error = Assert.IsType<Err<RegisterProductError>>(result.Value).Error;
         Assert.IsType<NotAuthorized>(error.Value);
+        Assert.Empty(saved);
     }
 
     [Fact]
-    public void 登録済みの製品コードは登録できない()
+    public async Task 登録済みの製品コードは登録できない()
     {
-        var result = CreateRegisterProduct("W9999")(Command(Admin));
+        var result = await CreateRegisterProduct(null, "W9999")(Command(Admin));
 
         var error = Assert.IsType<Err<RegisterProductError>>(result.Value).Error;
         Assert.IsType<DuplicateProductCode>(error.Value);
     }
 
     [Fact]
-    public void 製品コードの形式が不正なら検証エラー()
+    public async Task 製品コードの形式が不正なら検証エラー()
     {
-        var result = CreateRegisterProduct()(Command(Admin, code: "X1"));
+        var result = await CreateRegisterProduct()(Command(Admin, code: "X1"));
 
         var error = Assert.IsType<Err<RegisterProductError>>(result.Value).Error;
         Assert.Equal("ProductCode", Assert.IsType<ValidationError>(error.Value).FieldName);

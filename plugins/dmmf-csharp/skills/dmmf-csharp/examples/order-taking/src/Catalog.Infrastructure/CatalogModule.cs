@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Catalog.Contracts;
+using Catalog.Domain.Common;
+using Catalog.Domain.Queries;
 using Catalog.Domain.QuotePrice;
 using Catalog.Domain.RegisterProduct;
 using Microsoft.AspNetCore.Builder;
@@ -17,53 +19,59 @@ public static class CatalogModule
     public static IServiceCollection AddCatalog(this IServiceCollection services)
     {
         services.AddSingleton<ProductStore>(); // 本番では DbContext（Scoped）
+        services.AddScoped<ProductStorage>();   // ワークフローと薄いクエリの依存の実装
 
-        // 薄いクエリ。他のコンテキストには Contracts のインターフェースで公開する
-        services.AddScoped<ProductQueries>();
-        services.AddScoped<ICatalogQueries>(sp => sp.GetRequiredService<ProductQueries>());
+        // 薄いクエリ（ドメインの関数に読み込みを渡したもの）
+        services.AddScoped<ListVisibleProducts>(sp => ProductQueries.ListVisible(sp.GetRequiredService<ProductStorage>().LoadAll));
+        services.AddScoped<FindVisibleProduct>(sp => ProductQueries.FindVisible(sp.GetRequiredService<ProductStorage>().Load));
+        services.AddScoped<FindOrderableProduct>(sp => ProductQueries.FindOrderable(sp.GetRequiredService<ProductStorage>().Load));
+
+        // 他のコンテキストには Contracts のインターフェースで公開する
+        services.AddScoped<ICatalogQueries, CatalogQueries>();
 
         // コマンドのワークフロー
         services.AddScoped<RegisterProductWorkflow>(sp =>
         {
-            var store = sp.GetRequiredService<ProductStore>();
+            var products = sp.GetRequiredService<ProductStorage>();
             return RegisterProductImplementation.Create(
-                productCodeExists: code => store.Find(code.Value) is not null);
+                productCodeExists: products.Exists,
+                saveProduct: products.SaveAsync);
         });
 
         // クエリのワークフロー
         services.AddScoped<QuotePriceWorkflow>(sp =>
-        {
-            var store = sp.GetRequiredService<ProductStore>();
-            return QuotePriceImplementation.Create(
-                findProduct: code => store.Find(code.Value) is { } record ? ProductMapping.ToDomain(record) : null);
-        });
+            QuotePriceImplementation.Create(findProduct: sp.GetRequiredService<ProductStorage>().Load));
 
         return services;
     }
 
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder app)
     {
-        // 薄いクエリ: ワークフローにせず直接返す。ただし Actor を渡してポリシーを必ず通す
-        app.MapGet("/products", (HttpRequest request, [FromServices] ProductQueries products) =>
-            Results.Ok(products.ListFor(ActorResolver.FromRequest(request))));
+        // HTTP の入口でするのは、DTO の変換・ワークフローやクエリの呼び出し・応答への変換だけ（ルール8）
 
-        app.MapGet("/products/{code}", (string code, HttpRequest request, [FromServices] ProductQueries products) =>
-            products.FindFor(ActorResolver.FromRequest(request), code) is { } product
-                ? Results.Ok(product)
+        // 薄いクエリ: 見てよいものの絞り込みはドメインの関数が行う（ルール11）
+        app.MapGet("/products", (HttpRequest request, [FromServices] ListVisibleProducts listProducts) =>
+            Results.Ok(listProducts(ActorResolver.FromRequest(request)).Select(ProductListItemDto.From).ToList()));
+
+        app.MapGet("/products/{code}", (string code, HttpRequest request, [FromServices] FindVisibleProduct findProduct) =>
+            CatalogProductCode.Create("ProductCode", code) is Ok<CatalogProductCode> productCode
+            && findProduct(ActorResolver.FromRequest(request), productCode.Value) is { } product
+                ? Results.Ok(ProductListItemDto.From(product))
                 : Results.NotFound());
 
-        // コマンドのワークフロー: 読み込み → 純粋な処理 → 書き込み
-        app.MapPost("/products", (
+        // コマンドのワークフロー: 読み込み → 判断 → 保存 までをワークフローが行う
+        app.MapPost("/products", async (
             RegisterProductRequest body,
             HttpRequest request,
-            [FromServices] RegisterProductWorkflow registerProduct,
-            [FromServices] ProductStore store) =>
+            [FromServices] RegisterProductWorkflow registerProduct) =>
         {
             var command = new RegisterProductCommand(ActorResolver.FromRequest(request), body.ToUnvalidated());
+            var result = await registerProduct(command);
 
-            return registerProduct(command) switch
+            return result switch
             {
-                Ok<ProductRegistered> ok => Save(store, ok.Value),
+                Ok<ProductRegistered> ok => Results.Created(
+                    $"/products/{ok.Value.Product.Code.Value}", ProductMapping.ToContract(ok.Value)),
                 Err<RegisterProductError> err => ToErrorResult(err.Error),
                 null => throw new UnreachableException(),
             };
@@ -82,13 +90,6 @@ public static class CatalogModule
             });
 
         return app;
-    }
-
-    // 保存はワークフローの外（Infrastructure）で、ワークフローが返したイベントを受けて行う
-    private static IResult Save(ProductStore store, ProductRegistered registered)
-    {
-        store.Save(ProductMapping.ToRecord(registered.Product));
-        return Results.Created($"/products/{registered.Product.Code.Value}", ProductMapping.ToContract(registered));
     }
 
     private static IResult ToErrorResult(RegisterProductError error) => error switch

@@ -22,9 +22,19 @@ public static class OrderingModule
         services.AddSingleton<OrderingDatabase>();
         services.AddSingleton<IOutboxSource>(sp => sp.GetRequiredService<OrderingDatabase>());
 
+        // リクエスト（メッセージ）ごとの読み書きと、ワークフローの保存・読み込みの依存の実装（本番では DbContext と同じ Scoped）
+        services.AddScoped<OrderingSession>();
+        services.AddScoped<OrderStore>();
+
         // ワークフローごとの登録
         services.AddPlaceOrderWorkflow();
-        services.AddScoped<ApplyStockReservationWorkflow>(_ => ApplyStockReservationImplementation.Create());
+        services.AddScoped<ApplyStockReservationWorkflow>(sp =>
+        {
+            var orders = sp.GetRequiredService<OrderStore>();
+            return ApplyStockReservationImplementation.Create(
+                findOrder: orders.FindAsync,
+                saveResolvedOrder: orders.SaveResolvedAsync);
+        });
 
         // 他のコンテキストのイベントを受け取るハンドラー（ルール15）
         services.AddScoped<IMessageHandler, StockReservedHandler>();
@@ -35,11 +45,11 @@ public static class OrderingModule
 
     public static IEndpointRouteBuilder MapOrderingEndpoints(this IEndpointRouteBuilder app)
     {
-        // 業務ルールのある処理なのでワークフロー（ルール11）
+        // HTTP の入口でするのは、DTO の変換・ワークフローの呼び出し・応答への変換だけ（ルール8）
         // 注文は「在庫の引き当て待ち」として保存され、在庫コンテキストの結果を受けて確定か取り消しに進む（ルール15）
-        app.MapPost("/orders", async (OrderFormDto form, [FromServices] PlaceOrderService placeOrder) =>
+        app.MapPost("/orders", async (OrderFormDto form, [FromServices] PlaceOrderWorkflow placeOrder) =>
         {
-            var result = await placeOrder.ExecuteAsync(form.ToUnvalidatedOrder());
+            var result = await placeOrder(form.ToUnvalidatedOrder());
 
             return result switch
             {

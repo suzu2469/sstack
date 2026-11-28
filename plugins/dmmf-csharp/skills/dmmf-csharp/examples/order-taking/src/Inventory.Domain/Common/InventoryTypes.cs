@@ -27,6 +27,9 @@ public sealed record StockQuantity
         new(quantities.Sum(q => q.Value));
 
     public bool IsLessThan(StockQuantity other) => Value < other.Value;
+
+    /// <summary>引き当てた後の在庫。足りることを IsLessThan で確かめてから呼ぶ（足りなければ 0）</summary>
+    public StockQuantity RemainingAfter(StockQuantity reserved) => new(Math.Max(Value - reserved.Value, 0m));
 }
 
 /// <summary>引き当ての対象の注文（注文コンテキストの OrderId を、在庫の言葉で表したもの）</summary>

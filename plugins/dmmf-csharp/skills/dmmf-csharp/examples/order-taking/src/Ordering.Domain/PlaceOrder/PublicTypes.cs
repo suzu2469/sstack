@@ -41,6 +41,8 @@ public sealed record PricingError(string Message);
 public union PlaceOrderError(ValidationError, PricingError);
 
 // ---- ワークフロー本体の型 ----
+// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の delegate を通す。
+// ドメインのエラーは Result で返す。Task が例外で終わるのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 public delegate Task<Result<IReadOnlyList<PlaceOrderEvent>, PlaceOrderError>> PlaceOrderWorkflow(
     UnvalidatedOrder order);
@@ -70,3 +72,9 @@ public sealed record NotSent;
 public union SendResult(Sent, NotSent);
 
 public delegate Task<SendResult> SendOrderAcknowledgment(OrderAcknowledgment acknowledgment);
+
+/// <summary>
+/// 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
+/// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する。ルール15）。
+/// </summary>
+public delegate Task SavePlacedOrder(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events);

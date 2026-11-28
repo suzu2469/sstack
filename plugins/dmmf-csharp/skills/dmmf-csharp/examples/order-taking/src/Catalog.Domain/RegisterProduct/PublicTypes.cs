@@ -26,6 +26,9 @@ public union RegisterProductError(NotAuthorized, ValidationError, DuplicateProdu
 // ---- 依存（I/O） ----
 public delegate bool ProductCodeExists(CatalogProductCode productCode);
 
+/// <summary>登録した製品を保存する</summary>
+public delegate Task SaveProduct(Product product);
+
 // ---- ワークフロー本体 ----
-// 保存はワークフローの外（Infrastructure）でイベントを受けて行う（読み込み → 純粋な処理 → 書き込み）
-public delegate Result<ProductRegistered, RegisterProductError> RegisterProductWorkflow(RegisterProductCommand command);
+// 読み込み（重複の確認）→ 判断 → 保存 までをワークフローが行う（ルール7）
+public delegate Task<Result<ProductRegistered, RegisterProductError>> RegisterProductWorkflow(RegisterProductCommand command);

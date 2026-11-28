@@ -7,15 +7,22 @@ namespace Ordering.Domain.ApplyStockReservation;
 // 「在庫の引き当て結果を注文に反映する」ワークフロー（コマンド）
 // 在庫コンテキストのイベントを受けて動く（ルール15）。
 // 在庫のイベントは腐敗防止層（Infrastructure）で、注文の言葉（StockReservationOutcome）に変換されてから届く。
+// 読み込み（注文の今の状態）→ 判断（確定か取り消しか）→ 保存 までをワークフローが行う（ルール7）。
 // =====================================================================
 
 // ---- 入力 ----
 public sealed record StockWasReserved(OrderId OrderId);
 public sealed record StockWasShort(OrderId OrderId, IReadOnlyList<ProductCode> ShortProducts);
-public union StockReservationOutcome(StockWasReserved, StockWasShort);
 
-/// <summary>現在の注文の状態は、ワークフローの外で読み込んで値として渡す（読み込み → 純粋な処理 → 書き込み）</summary>
-public sealed record ApplyStockReservationCommand(OrderState CurrentState, StockReservationOutcome Outcome);
+public union StockReservationOutcome(StockWasReserved, StockWasShort)
+{
+    public OrderId OrderId => this switch
+    {
+        StockWasReserved o => o.OrderId,
+        StockWasShort o => o.OrderId,
+        null => throw new System.Diagnostics.UnreachableException(),
+    };
+}
 
 // ---- 出力: イベント（新しい状態を持つ） ----
 public sealed record OrderConfirmed(ConfirmedOrder Order);
@@ -23,9 +30,25 @@ public sealed record OrderCancelled(CancelledOrder Order);
 public union ApplyStockReservationEvent(OrderConfirmed, OrderCancelled);
 
 // ---- エラー ----
-/// <summary>すでに確定・取り消し済みの注文に結果が届いた（同じイベントの重複配信など）</summary>
+/// <summary>注文が見つからない</summary>
+public sealed record OrderNotFound(OrderId OrderId);
+
+/// <summary>すでに確定・取り消し済みの注文に結果が届いた（同じ注文に結果が2回届いた場合など）</summary>
 public sealed record OrderAlreadyResolved(OrderId OrderId);
 
+public union ApplyStockReservationError(OrderNotFound, OrderAlreadyResolved);
+
+// ---- 依存（I/O） ----
+
+/// <summary>注文の今の状態を読み込む。見つからなければ null</summary>
+public delegate Task<OrderState?> FindOrder(OrderId orderId);
+
+/// <summary>
+/// 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。
+/// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する）。
+/// </summary>
+public delegate Task SaveResolvedOrder(OrderState order, ApplyStockReservationEvent applied);
+
 // ---- ワークフロー本体 ----
-public delegate Result<ApplyStockReservationEvent, OrderAlreadyResolved> ApplyStockReservationWorkflow(
-    ApplyStockReservationCommand command);
+public delegate Task<Result<ApplyStockReservationEvent, ApplyStockReservationError>> ApplyStockReservationWorkflow(
+    StockReservationOutcome outcome);

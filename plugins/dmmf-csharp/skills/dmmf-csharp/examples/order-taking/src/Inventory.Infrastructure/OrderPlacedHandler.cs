@@ -1,66 +1,33 @@
-using System.Diagnostics;
-using Inventory.Contracts;
 using Inventory.Domain.ReserveStock;
 using Messaging;
+using Microsoft.Extensions.Logging;
 using Ordering.Contracts;
 using SharedKernel;
 
 namespace Inventory.Infrastructure;
 
 /// <summary>
-/// 注文コンテキストの OrderPlaced イベントを受けて在庫を引き当てる（ルール15）。
-/// 読み込み → 純粋なワークフロー → 書き込み（在庫の減算・アウトボックス・処理済みの記録を1つのトランザクションで）。
+/// 注文コンテキストの OrderPlaced イベントを受けて、在庫を引き当てるワークフローを呼ぶ（ルール15）。
+/// ここでするのは、腐敗防止層での変換・重複配信の除外・ワークフローの呼び出しだけ。
+/// ハンドラーはメッセージごとのスコープで作られるので、ワークフローの依存（StockStore）と同じ InventorySession を使う。
 /// </summary>
-internal sealed class OrderPlacedHandler(InventoryDatabase database, ReserveStockWorkflow reserveStock)
+internal sealed class OrderPlacedHandler(
+    InventorySession session, ReserveStockWorkflow reserveStock, ILogger<OrderPlacedHandler> logger)
     : MessageHandler<OrderPlacedDto>
 {
-    protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced)
-    {
-        // 同じメッセージが2回届いても、2回引き当てない（冪等）
-        if (database.IsProcessed(messageId)) return Task.CompletedTask;
-
-        var result = reserveStock(ToCommand(orderPlaced));
-
-        database.Commit(transaction =>
+    protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
+        Inbox.ReceiveOnceAsync(session, messageId, async () =>
         {
-            transaction.MarkProcessed(messageId);
-            switch (result)
-            {
-                case Ok<ReserveStockEvent> ok:
-                    Apply(transaction, ok.Value);
-                    break;
-                case Err<ValidationError>:
-                    // 注文側で検証済みのデータなので、ここに来るのはプログラミングエラー。
-                    // 本番ではデッドレターに送って調査する
-                    throw new InvalidOperationException($"引き当てできない注文データです: {orderPlaced.OrderId}");
-                case null:
-                    throw new UnreachableException();
-            }
+            var result = await reserveStock(ToCommand(orderPlaced));
+
+            // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す
+            //（本番ではデッドレターに送って調査する）。例外だけが何も反映されずに終わり、もう一度配信される。
+            if (result is Err<ValidationError> err)
+                logger.LogWarning("引き当てできない注文データです: {OrderId} {Error}", orderPlaced.OrderId, err.Error.Message);
         });
 
-        return Task.CompletedTask;
-    }
-
-    // 腐敗防止層: 注文の公開契約 → 在庫の言葉のコマンド
+    // 腐敗防止層（ルール12）: 注文の公開契約 → 在庫の言葉のコマンド
     private static ReserveStockCommand ToCommand(OrderPlacedDto orderPlaced) =>
         new(orderPlaced.OrderId,
             orderPlaced.Lines.Select(line => new UnvalidatedReservationLine(line.ProductCode, line.Quantity)).ToList());
-
-    private static void Apply(InventoryDatabase.Transaction transaction, ReserveStockEvent reserveEvent)
-    {
-        switch (reserveEvent)
-        {
-            case StockReserved reserved:
-                foreach (var line in reserved.Lines)
-                    transaction.DecreaseStock(line.ProductCode.Value, line.Quantity.Value);
-                transaction.AddToOutbox(new StockReservedDto(reserved.Order.Value));
-                break;
-            case StockReservationFailed failed:
-                transaction.AddToOutbox(new StockReservationFailedDto(
-                    failed.Order.Value, failed.ShortProducts.Select(p => p.Value).ToList()));
-                break;
-            case null:
-                throw new UnreachableException();
-        }
-    }
 }

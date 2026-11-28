@@ -4,8 +4,8 @@ using Ordering.Domain.Common;
 namespace Ordering.Infrastructure;
 
 /// <summary>
-/// 注文コンテキストの DB（本番では DbContext と DbTransaction）。
-/// 注文・アウトボックス・処理済みメッセージを同じ DB に置き、Commit で1つのトランザクションとしてまとめて反映する（ルール15）。
+/// 注文コンテキストの DB（本番では DB そのもの）。
+/// 注文・アウトボックス・処理済みメッセージを同じ DB に置く。書き込みは OrderingSession からまとめて反映する（ルール15）。
 /// ここでは簡単のため注文の状態（ドメイン型）をそのまま持つが、本番ではテーブルの行に変換して保存する（ルール8）。
 /// </summary>
 public sealed class OrderingDatabase : IOutboxSource
@@ -16,6 +16,7 @@ public sealed class OrderingDatabase : IOutboxSource
     private readonly HashSet<Guid> dispatched = [];
     private readonly HashSet<Guid> processedMessages = [];
 
+    /// <summary>コミット済みの注文を読む</summary>
     public bool TryFindOrder(string orderId, out OrderState order)
     {
         lock (gate) return orders.TryGetValue(orderId, out order);
@@ -26,17 +27,18 @@ public sealed class OrderingDatabase : IOutboxSource
         lock (gate) return processedMessages.Contains(messageId);
     }
 
-    /// <summary>変更をまとめて、すべて反映するか、何も反映しないかのどちらかにする</summary>
-    public void Commit(Action<Transaction> changes)
+    /// <summary>変更をまとめて、すべて反映する（1つのトランザクション）</summary>
+    internal void Commit(
+        IReadOnlyCollection<OrderState> savedOrders,
+        IReadOnlyCollection<OutboxMessage> messages,
+        IReadOnlyCollection<Guid> processed)
     {
-        var transaction = new Transaction();
-        changes(transaction);
         lock (gate)
         {
-            foreach (var order in transaction.Orders)
+            foreach (var order in savedOrders)
                 orders[order.OrderId.Value] = order;
-            outbox.AddRange(transaction.Messages);
-            processedMessages.UnionWith(transaction.Processed);
+            outbox.AddRange(messages);
+            processedMessages.UnionWith(processed);
         }
     }
 
@@ -48,16 +50,5 @@ public sealed class OrderingDatabase : IOutboxSource
     public void MarkDispatched(Guid messageId)
     {
         lock (gate) dispatched.Add(messageId);
-    }
-
-    public sealed class Transaction
-    {
-        internal List<OrderState> Orders { get; } = [];
-        internal List<OutboxMessage> Messages { get; } = [];
-        internal List<Guid> Processed { get; } = [];
-
-        public void SaveOrder(OrderState order) => Orders.Add(order);
-        public void AddToOutbox(object payload) => Messages.Add(OutboxMessage.Create(payload, DateTimeOffset.UtcNow));
-        public void MarkProcessed(Guid messageId) => Processed.Add(messageId);
     }
 }

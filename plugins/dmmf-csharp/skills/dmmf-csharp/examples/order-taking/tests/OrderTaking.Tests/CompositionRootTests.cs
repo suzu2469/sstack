@@ -6,7 +6,6 @@ using Inventory.Domain.ReserveStock;
 using Inventory.Infrastructure;
 using Messaging;
 using Ordering.Domain.ApplyStockReservation;
-using Ordering.Infrastructure.PlaceOrder;
 using Ordering.Domain.PlaceOrder;
 using Ordering.Infrastructure;
 
@@ -37,7 +36,8 @@ public class CompositionRootTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<PlaceOrderWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<RegisterProductWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<QuotePriceWorkflow>());
-        Assert.NotNull(scope.ServiceProvider.GetRequiredService<PlaceOrderService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Catalog.Domain.Queries.ListVisibleProducts>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Catalog.Contracts.ICatalogQueries>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ApplyStockReservationWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ReserveStockWorkflow>());
         Assert.Equal(3, scope.ServiceProvider.GetServices<IMessageHandler>().Count());

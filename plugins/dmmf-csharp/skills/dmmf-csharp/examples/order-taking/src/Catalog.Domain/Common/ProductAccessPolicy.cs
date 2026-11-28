@@ -4,7 +4,7 @@ namespace Catalog.Domain.Common;
 
 /// <summary>
 /// 誰が何を見てよいか、誰が何をしてよいかのポリシー（純粋関数）。
-/// ワークフローだけでなく、薄いクエリ（Infrastructure の ProductQueries）からも必ずこれを通す（ルール11）。
+/// ワークフローだけでなく、薄いクエリ（Queries/ProductQueries.cs）からも必ずこれを通す（ルール11）。
 /// </summary>
 public static class ProductAccessPolicy
 {

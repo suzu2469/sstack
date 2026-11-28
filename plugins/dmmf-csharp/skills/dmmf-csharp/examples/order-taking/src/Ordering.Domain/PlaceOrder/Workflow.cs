@@ -5,7 +5,8 @@ using SharedKernel;
 namespace Ordering.Domain.PlaceOrder;
 
 // ルール5: ワークフローは小さな関数のパイプライン
-// Validate → Price → Acknowledge → CreateEvents
+// Validate → Price → CreateEvents → Save → Acknowledge（読み込み → 判断 → 保存 → 確認メール）
+// 保存まで終えてから値を返すので、呼び出し側が保存を忘れることはない（ルール7）。
 public static class Workflow
 {
     public static PlaceOrderWorkflow Create(
@@ -13,7 +14,8 @@ public static class Workflow
         CheckAddressExists checkAddressExists,
         GetProductPrice getProductPrice,
         CreateOrderAcknowledgmentLetter createAcknowledgmentLetter,
-        SendOrderAcknowledgment sendAcknowledgment) =>
+        SendOrderAcknowledgment sendAcknowledgment,
+        SavePlacedOrder savePlacedOrder) =>
         async unvalidatedOrder =>
         {
             var validated = (await ValidateOrder(checkProductCodeExists, checkAddressExists, unvalidatedOrder))
@@ -24,8 +26,14 @@ public static class Workflow
 
             return await priced.MapAsync(async order =>
             {
+                // 業務ルール: 受け付けた注文は、在庫の引き当てを待つ状態から始まる（ルール15）
+                var events = CreateEvents(order);
+                await savePlacedOrder(new PendingStockOrder(order), events);
+
+                // 確認メールはトランザクションに入れられない外部への副作用なので、保存が成功してから送る。
+                // 送れたかどうかは呼び出し元に返すだけで、他のコンテキストには知らせない（アウトボックスに記録しない）
                 var acknowledgment = await AcknowledgeOrder(createAcknowledgmentLetter, sendAcknowledgment, order);
-                return CreateEvents(order, acknowledgment);
+                return WithAcknowledgment(events, acknowledgment);
             });
         };
 
@@ -144,16 +152,25 @@ public static class Workflow
     // ステップ4: イベントの作成（純粋関数）
     // ---------------------------------------------------------------
 
-    private static IReadOnlyList<PlaceOrderEvent> CreateEvents(PricedOrder order, OrderAcknowledgmentSent? acknowledgment)
+    /// <summary>保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る</summary>
+    private static IReadOnlyList<PlaceOrderEvent> CreateEvents(PricedOrder order)
     {
         var events = new List<PlaceOrderEvent> { new OrderPlaced(order) };
 
         if (order.AmountToBill.Value > 0)
             events.Add(new BillableOrderPlaced(order.OrderId, order.BillingAddress, order.AmountToBill));
 
-        if (acknowledgment is not null)
-            events.Add(acknowledgment);
-
         return events;
+    }
+
+    private static IReadOnlyList<PlaceOrderEvent> WithAcknowledgment(
+        IReadOnlyList<PlaceOrderEvent> events, OrderAcknowledgmentSent? acknowledgment)
+    {
+        var all = new List<PlaceOrderEvent>(events);
+
+        if (acknowledgment is not null)
+            all.Add(acknowledgment);
+
+        return all;
     }
 }

@@ -1,8 +1,6 @@
-using Inventory.Domain.Common;
 using Inventory.Domain.ReserveStock;
 using Messaging;
 using Microsoft.Extensions.DependencyInjection;
-using SharedKernel;
 
 namespace Inventory.Infrastructure;
 
@@ -15,12 +13,16 @@ public static class InventoryModule
         services.AddSingleton<InventoryDatabase>();
         services.AddSingleton<IOutboxSource>(sp => sp.GetRequiredService<InventoryDatabase>());
 
+        // メッセージごとの読み書きと、ワークフローの保存・読み込みの依存の実装（本番では DbContext と同じ Scoped）
+        services.AddScoped<InventorySession>();
+        services.AddScoped<StockStore>();
+
         services.AddScoped<ReserveStockWorkflow>(sp =>
         {
-            var database = sp.GetRequiredService<InventoryDatabase>();
+            var stock = sp.GetRequiredService<StockStore>();
             return ReserveStockImplementation.Create(
-                getAvailableStock: code =>
-                    StockQuantity.Create("Stock", database.AvailableOf(code.Value)).ValueOrThrow());
+                getAvailableStock: stock.GetAvailableAsync,
+                saveStockReservation: stock.SaveReservationAsync);
         });
 
         services.AddScoped<IMessageHandler, OrderPlacedHandler>();

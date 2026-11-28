@@ -3,8 +3,8 @@ using Messaging;
 namespace Inventory.Infrastructure;
 
 /// <summary>
-/// 在庫コンテキストの DB（本番では DbContext と DbTransaction）。
-/// 在庫・アウトボックス・処理済みメッセージを同じ DB に置き、Commit で1つのトランザクションとしてまとめて反映する（ルール15）。
+/// 在庫コンテキストの DB（本番では DB そのもの）。
+/// 在庫・アウトボックス・処理済みメッセージを同じ DB に置く。書き込みは InventorySession からまとめて反映する（ルール15）。
 /// </summary>
 public sealed class InventoryDatabase : IOutboxSource
 {
@@ -19,6 +19,7 @@ public sealed class InventoryDatabase : IOutboxSource
     private readonly HashSet<Guid> dispatched = [];
     private readonly HashSet<Guid> processedMessages = [];
 
+    /// <summary>コミット済みの在庫数を読む</summary>
     public decimal AvailableOf(string productCode)
     {
         lock (gate) return stock.GetValueOrDefault(productCode);
@@ -29,17 +30,18 @@ public sealed class InventoryDatabase : IOutboxSource
         lock (gate) return processedMessages.Contains(messageId);
     }
 
-    /// <summary>変更をまとめて、すべて反映するか、何も反映しないかのどちらかにする</summary>
-    public void Commit(Action<Transaction> changes)
+    /// <summary>変更をまとめて、すべて反映する（1つのトランザクション）</summary>
+    internal void Commit(
+        IReadOnlyCollection<KeyValuePair<string, decimal>> stockLevels,
+        IReadOnlyCollection<OutboxMessage> messages,
+        IReadOnlyCollection<Guid> processed)
     {
-        var transaction = new Transaction();
-        changes(transaction);
         lock (gate)
         {
-            foreach (var (code, quantity) in transaction.Decreases)
-                stock[code] = stock.GetValueOrDefault(code) - quantity;
-            outbox.AddRange(transaction.Messages);
-            processedMessages.UnionWith(transaction.Processed);
+            foreach (var (code, quantity) in stockLevels)
+                stock[code] = quantity;
+            outbox.AddRange(messages);
+            processedMessages.UnionWith(processed);
         }
     }
 
@@ -51,16 +53,5 @@ public sealed class InventoryDatabase : IOutboxSource
     public void MarkDispatched(Guid messageId)
     {
         lock (gate) dispatched.Add(messageId);
-    }
-
-    public sealed class Transaction
-    {
-        internal List<(string Code, decimal Quantity)> Decreases { get; } = [];
-        internal List<OutboxMessage> Messages { get; } = [];
-        internal List<Guid> Processed { get; } = [];
-
-        public void DecreaseStock(string productCode, decimal quantity) => Decreases.Add((productCode, quantity));
-        public void AddToOutbox(object payload) => Messages.Add(OutboxMessage.Create(payload, DateTimeOffset.UtcNow));
-        public void MarkProcessed(Guid messageId) => Processed.Add(messageId);
     }
 }

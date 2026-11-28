@@ -19,22 +19,22 @@ internal static class PlaceOrderCompositionRoot
 
         // 2. それらを解決して、ワークフローの delegate を組み立てて登録する
         //    ライフタイムは依存の中で最も短いもの（Scoped）に合わせる
+        //    （OrderStore は OrderingModule.AddOrdering() で登録される）
         services.AddScoped<PlaceOrderWorkflow>(sp =>
         {
             var catalog = sp.GetRequiredService<CatalogAdapter>();
             var addresses = sp.GetRequiredService<AddressValidationClient>();
             var email = sp.GetRequiredService<EmailSender>();
+            var orders = sp.GetRequiredService<OrderStore>();
 
             return Workflow.Create(
                 checkProductCodeExists: catalog.Exists,
                 checkAddressExists: addresses.CheckAsync,
                 getProductPrice: catalog.GetPrice,
                 createAcknowledgmentLetter: AcknowledgmentLetter.Create,
-                sendAcknowledgment: email.SendAsync);
+                sendAcknowledgment: email.SendAsync,
+                savePlacedOrder: orders.SavePlacedAsync);
         });
-
-        // 3. ワークフローを実行して保存するサービス（読み込み → 純粋な処理 → 書き込み）
-        services.AddScoped<PlaceOrderService>();
 
         return services;
     }
