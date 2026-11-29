@@ -34,9 +34,6 @@ type ApplyStockReservationError =
 
 // ---- 依存（I/O） ----
 
-/// 注文の今の状態を読み込む
-type FindOrder = OrderId -> Async<OrderState option>
-
 /// 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。
 /// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する）。
 type SaveResolvedOrder = OrderState -> ApplyStockReservationEvent -> Async<unit>

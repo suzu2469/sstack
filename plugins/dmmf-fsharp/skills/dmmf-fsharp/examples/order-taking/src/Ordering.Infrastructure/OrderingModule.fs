@@ -19,9 +19,11 @@ type OrderingServices =
       PlaceOrder: PlaceOrderWorkflow
       /// 在庫の引き当て結果を反映する（1回の呼び出しが1つのトランザクション）
       ApplyStockReservation: ApplyStockReservationWorkflow
+      /// 確認メールを送る（OrderPlaced を受けて動く）
+      AcknowledgeOrder: Ordering.Domain.AcknowledgeOrder.AcknowledgeOrderWorkflow
       /// アウトボックス（配信の対象）
       Outbox: OutboxSource
-      /// 他のコンテキストのイベントを受け取るハンドラー（ルール15）
+      /// イベントを受け取るハンドラー（他のコンテキストのイベントと、自分の OrderPlaced。ルール15）
       Handlers: MessageHandler list }
 
 /// 合成ルート（ルール7）: ワークフローに依存（I/O）を部分適用して組み立てる。
@@ -34,9 +36,17 @@ let compose (catalog: CatalogQueries) (log: string -> unit) : OrderingServices =
             (CatalogAdapter.checkProductCodeExists catalog)
             FakeAddressService.check
             (CatalogAdapter.getProductPrice catalog)
-            (fun order -> HtmlString $"<p>ご注文 {OrderId.value order.OrderId} を承りました。</p>")
-            FakeEmailService.send
             (OrderStorage.savePlacedOrder database)
+
+    // 確認メールは外部への副作用なので、トランザクションで包まずに組み立てる（保存の依存だけが自分でトランザクションを持つ）
+    let acknowledgeOrder =
+        Ordering.Domain.AcknowledgeOrder.Implementation.acknowledgeOrder
+            (OrderStorage.findCommittedOrder database)
+            (OrderStorage.wasAcknowledged database)
+            (fun order ->
+                Ordering.Domain.AcknowledgeOrder.HtmlString $"<p>ご注文 {OrderId.value order.OrderId} を承りました。</p>")
+            FakeEmailService.send
+            (OrderStorage.saveAcknowledgment database)
 
     // 読み込みから保存までを1つのトランザクションにするため、トランザクションごとに依存を渡して組み立てる
     let applyStockReservationIn: StockReservationHandlers.ApplyStockReservationIn =
@@ -48,12 +58,16 @@ let compose (catalog: CatalogQueries) (log: string -> unit) : OrderingServices =
     { Database = database
       PlaceOrder = placeOrder
       ApplyStockReservation = fun outcome -> database.Transaction(fun tx -> applyStockReservationIn tx outcome)
+      AcknowledgeOrder = acknowledgeOrder
       Outbox = database.Outbox
-      Handlers = StockReservationHandlers.create database applyStockReservationIn log }
+      Handlers =
+        StockReservationHandlers.create database applyStockReservationIn log
+        @ [ AcknowledgmentHandler.create acknowledgeOrder log ] }
 
 let mapEndpoints (ordering: OrderingServices) (app: IEndpointRouteBuilder) : IEndpointRouteBuilder =
     // HTTP の入口でするのは、DTO の変換・ワークフローの呼び出し・応答への変換だけ（ルール8）
     // 注文は「在庫の引き当て待ち」として保存され、在庫コンテキストの結果を受けて確定か取り消しに進む（ルール15）
+    // 確認メールは、コミットの後に OrderPlaced を受けた AcknowledgeOrder が送る
     app.MapPost(
         "/orders",
         Func<OrderFormDto, Task<IResult>>(fun form ->

@@ -6,12 +6,7 @@ open Ordering.Domain.PlaceOrder
 
 // 依存は関数なので、モックライブラリなしでラムダを渡すだけでテストできる。
 // 保存の依存も関数なので、保存された内容を記録して確かめる。
-let private createWorkflowWith
-    productExists
-    unitPrice
-    (sent: ResizeArray<string>)
-    (savePlacedOrder: SavePlacedOrder)
-    : PlaceOrderWorkflow =
+let private createWorkflowWith productExists unitPrice (savePlacedOrder: SavePlacedOrder) : PlaceOrderWorkflow =
     Implementation.placeOrder
         (fun _ -> productExists)
         (fun address -> async { return Ok(CheckedAddress address) })
@@ -19,19 +14,13 @@ let private createWorkflowWith
             match Price.create "Price" unitPrice with
             | Ok price -> price
             | Error error -> failwith $"テストの単価が不正です: {error}")
-        (fun _ -> HtmlString "<p>ありがとうございます</p>")
-        (fun acknowledgment ->
-            async {
-                sent.Add(EmailAddress.value acknowledgment.EmailAddress)
-                return Sent
-            })
         savePlacedOrder
 
 let private recordTo (saved: ResizeArray<OrderState * PlaceOrderEvent list>) : SavePlacedOrder =
     fun order events -> async { saved.Add((order, events)) }
 
 let private createWorkflow productExists unitPrice : PlaceOrderWorkflow =
-    createWorkflowWith productExists unitPrice (ResizeArray()) (recordTo (ResizeArray()))
+    createWorkflowWith productExists unitPrice (recordTo (ResizeArray()))
 
 let private address =
     { UnvalidatedAddress.AddressLine1 = "千代田1-1"
@@ -57,29 +46,20 @@ let private run workflow order = workflow order |> Async.RunSynchronously
 let private isOrderPlaced domainEvent =
     match domainEvent with
     | OrderPlaced _ -> true
-    | BillableOrderPlaced _
-    | AcknowledgmentSent _ -> false
+    | BillableOrderPlaced _ -> false
 
 let private isBillable domainEvent =
     match domainEvent with
     | BillableOrderPlaced _ -> true
-    | OrderPlaced _
-    | AcknowledgmentSent _ -> false
-
-let private isAcknowledgment domainEvent =
-    match domainEvent with
-    | AcknowledgmentSent _ -> true
-    | OrderPlaced _
-    | BillableOrderPlaced _ -> false
+    | OrderPlaced _ -> false
 
 [<Fact>]
-let ``正しい注文ならイベントが3つ発行される`` () =
+let ``正しい注文ならイベントが2つ発行される_確認メールは別のワークフローが送る`` () =
     match run (createWorkflow true 10m) (createOrder "taro@example.com" "W1234" 2m) with
     | Ok events ->
-        Assert.Equal(3, List.length events)
+        Assert.Equal(2, List.length events)
         Assert.True(List.exists isOrderPlaced events)
         Assert.True(List.exists isBillable events)
-        Assert.True(List.exists isAcknowledgment events)
     | Error error -> failwith $"成功するはずでした: %A{error}"
 
 [<Fact>]
@@ -116,7 +96,7 @@ let ``明細金額が上限を超えたら価格計算エラー`` () =
 let ``受け付けた注文は引き当て待ちとして_他に知らせるイベントと一緒に保存される`` () =
     let saved = ResizeArray()
 
-    match run (createWorkflowWith true 10m (ResizeArray()) (recordTo saved)) (createOrder "taro@example.com" "W1234" 2m) with
+    match run (createWorkflowWith true 10m (recordTo saved)) (createOrder "taro@example.com" "W1234" 2m) with
     | Ok _ ->
         let order, events = Assert.Single saved
 
@@ -124,32 +104,26 @@ let ``受け付けた注文は引き当て待ちとして_他に知らせるイ�
         | PendingStock _ -> ()
         | other -> failwith $"引き当て待ちのはずでした: %A{other}"
 
-        // 確認メールの送信は保存の後なので、保存するイベントには含まれない
         Assert.Equal(2, List.length events)
-        Assert.False(List.exists isAcknowledgment events)
     | Error error -> failwith $"成功するはずでした: %A{error}"
 
 [<Fact>]
-let ``検証エラーなら何も保存せず_確認メールも送らない`` () =
+let ``検証エラーなら何も保存しない`` () =
     let saved = ResizeArray()
-    let sent = ResizeArray()
 
-    run (createWorkflowWith true 10m sent (recordTo saved)) (createOrder "not-an-email" "W1234" 2m) |> ignore
+    run (createWorkflowWith true 10m (recordTo saved)) (createOrder "not-an-email" "W1234" 2m) |> ignore
 
     Assert.Empty saved
-    Assert.Empty sent
 
 [<Fact>]
-let ``保存に失敗したら確認メールを送らない`` () =
-    let sent = ResizeArray()
+let ``保存に失敗したらインフラの障害として例外で伝わる`` () =
     let failingSave: SavePlacedOrder = fun _ _ -> async { return failwith "DB に接続できません" }
 
     let threw =
         try
-            run (createWorkflowWith true 10m sent failingSave) (createOrder "taro@example.com" "W1234" 2m) |> ignore
+            run (createWorkflowWith true 10m failingSave) (createOrder "taro@example.com" "W1234" 2m) |> ignore
             false
         with _ ->
             true
 
     Assert.True(threw, "保存の失敗は例外で伝わるはずでした")
-    Assert.Empty sent

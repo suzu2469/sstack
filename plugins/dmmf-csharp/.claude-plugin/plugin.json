@@ -1,6 +1,6 @@
 {
   "name": "dmmf-csharp",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "『Domain Modeling Made Functional』の流儀を C# 15（union 型）で守らせるためのルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック",
   "keywords": [
     "csharp",

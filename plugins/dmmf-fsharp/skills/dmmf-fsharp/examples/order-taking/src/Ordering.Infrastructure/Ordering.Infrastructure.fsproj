@@ -16,6 +16,7 @@
     <Compile Include="OrderingDatabase.fs" />
     <Compile Include="OrderStorage.fs" />
     <Compile Include="StockReservationHandlers.fs" />
+    <Compile Include="AcknowledgmentHandler.fs" />
     <Compile Include="OrderingModule.fs" />
   </ItemGroup>
 

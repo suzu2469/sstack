@@ -148,3 +148,26 @@ let ``ワークフローの保存で障害が起きたら_処理済みの記録�
     match orderOf system "ORDER-5" with
     | Confirmed _ -> ()
     | other -> failwith $"確定のはずでした: %A{other}"
+
+[<Fact>]
+let ``確認メールはコミットの後にOrderPlacedを受けて1回だけ送られる`` () =
+    let system = createSystem ()
+    placeOrder system "ORDER-6" "W1234" 1m
+    Assert.False(system.Ordering.Database.IsAcknowledged "ORDER-6") // 注文の受付ではまだ送らない
+
+    let orderPlaced =
+        system.Ordering.Outbox.GetPending()
+        |> List.find (fun message -> message.Payload :? Ordering.Contracts.OrderPlacedDto)
+
+    dispatchAll system
+    Assert.True(system.Ordering.Database.IsAcknowledged "ORDER-6")
+
+    // 同じ OrderPlaced がもう一度届いても、送ったかどうかの記録を見て2回目は送らない
+    //（送っていれば、送ったことを知らせる OrderAcknowledgmentSentDto がアウトボックスに増える）
+    for handler in system.Handlers |> List.filter (fun h -> h.CanHandle orderPlaced.Payload) do
+        handler.Handle orderPlaced |> Async.RunSynchronously
+
+    Assert.DoesNotContain(
+        system.Ordering.Outbox.GetPending(),
+        fun message -> message.Payload :? Ordering.Contracts.OrderAcknowledgmentSentDto
+    )

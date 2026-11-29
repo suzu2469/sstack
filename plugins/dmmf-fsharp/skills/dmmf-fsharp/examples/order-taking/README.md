@@ -82,6 +82,8 @@ tests/
 | `src/Ordering.Domain/Common/OrderLifecycle.fs` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
 | `src/Ordering.Domain/ApplyStockReservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
 | `src/Ordering.Infrastructure/OrderingDatabase.fs` | 注文の DB の代わり（`Transaction` の中の書き込みを、すべて反映するか何も反映しないか） | 15 |
+| `src/Ordering.Domain/AcknowledgeOrder/` | 確認メールを送るワークフロー。注文の保存とは別のワークフローにし、OrderPlaced を受けて動く。送ったかどうかの記録で2回目を防ぐ | 7, 15 |
+| `src/Ordering.Infrastructure/AcknowledgmentHandler.fs` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない） | 7, 15 |
 | `src/Ordering.Infrastructure/OrderStorage.fs` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
 | `src/Ordering.Infrastructure/StockReservationHandlers.fs`、`InventoryAdapter.fs` | 在庫のイベントの受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
 | `src/Inventory.Domain/ReserveStock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
@@ -92,6 +94,7 @@ tests/
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/OrderTaking.Tests/CatalogTests.fs` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/OrderTaking.Tests/StockReservationTests.fs` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
+| `tests/OrderTaking.Tests/AcknowledgeOrderTests.fs` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録しない） | 7 |
 | `tests/OrderTaking.Tests/CrossContextFlowTests.fs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等）のテスト | 15 |
 | `tests/OrderTaking.Tests/ArchitectureTests.fs` | 依存の向きの検査 | 7, 12, 14 |
 

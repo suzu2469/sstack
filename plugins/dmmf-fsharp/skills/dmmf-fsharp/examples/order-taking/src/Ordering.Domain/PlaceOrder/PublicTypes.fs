@@ -43,14 +43,11 @@ type BillableOrderPlaced =
       BillingAddress: Address
       AmountToBill: BillingAmount }
 
-type OrderAcknowledgmentSent =
-    { OrderId: OrderId
-      EmailAddress: EmailAddress }
-
+// 確認メールは、OrderPlaced を受けて動く別のワークフロー（AcknowledgeOrder）が送る。
+// 外の世界への副作用で区切ってワークフローを分ける（本の「長く続くワークフロー」の考え方）。
 type PlaceOrderEvent =
     | OrderPlaced of OrderPlaced
     | BillableOrderPlaced of BillableOrderPlaced
-    | AcknowledgmentSent of OrderAcknowledgmentSent
 
 // ---- エラー ----
 
@@ -61,7 +58,7 @@ type PlaceOrderError =
     | Pricing of PricingError
 
 // ---- ワークフロー本体の型 ----
-// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
+// 読み込み → 判断 → 保存までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
 // ドメインのエラーは Result で返す。Async が例外で終わるのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 type PlaceOrderWorkflow = UnvalidatedOrder -> Async<Result<PlaceOrderEvent list, PlaceOrderError>>
@@ -79,20 +76,6 @@ type AddressValidationError =
 type CheckAddressExists = UnvalidatedAddress -> Async<Result<CheckedAddress, AddressValidationError>>
 
 type GetProductPrice = ProductCode -> Price
-
-type HtmlString = HtmlString of string
-
-type OrderAcknowledgment =
-    { EmailAddress: EmailAddress
-      Letter: HtmlString }
-
-type CreateOrderAcknowledgmentLetter = PricedOrder -> HtmlString
-
-type SendResult =
-    | Sent
-    | NotSent
-
-type SendOrderAcknowledgment = OrderAcknowledgment -> Async<SendResult>
 
 /// 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
 /// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する。ルール15）。

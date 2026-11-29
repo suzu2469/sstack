@@ -84,8 +84,6 @@ let private createPricedOrder () : PricedOrder =
             (fun _ -> true)
             (fun address -> async { return Ok(CheckedAddress address) })
             (fun _ -> Price.create "Price" 10m |> orFail)
-            (fun _ -> HtmlString "")
-            (fun _ -> async { return Sent })
             (fun _ _ -> async { return () })
 
     let address =

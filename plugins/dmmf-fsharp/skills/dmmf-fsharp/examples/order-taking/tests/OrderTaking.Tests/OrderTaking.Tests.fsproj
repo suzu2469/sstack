@@ -8,6 +8,7 @@
     <Compile Include="PlaceOrderTests.fs" />
     <Compile Include="CatalogTests.fs" />
     <Compile Include="StockReservationTests.fs" />
+    <Compile Include="AcknowledgeOrderTests.fs" />
     <Compile Include="CrossContextFlowTests.fs" />
     <Compile Include="ArchitectureTests.fs" />
   </ItemGroup>

@@ -12,6 +12,8 @@
     <Compile Include="PlaceOrder/Implementation.fs" />
     <Compile Include="ApplyStockReservation/PublicTypes.fs" />
     <Compile Include="ApplyStockReservation/Implementation.fs" />
+    <Compile Include="AcknowledgeOrder/PublicTypes.fs" />
+    <Compile Include="AcknowledgeOrder/Implementation.fs" />
   </ItemGroup>
 
   <ItemGroup>

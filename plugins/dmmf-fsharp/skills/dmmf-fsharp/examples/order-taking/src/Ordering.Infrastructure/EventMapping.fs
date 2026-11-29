@@ -28,12 +28,6 @@ let toContract (domainEvent: PlaceOrderEvent) : OrderingEventDto =
             box
                 { BillableOrderPlacedDto.OrderId = OrderId.value billable.OrderId
                   AmountToBill = BillingAmount.value billable.AmountToBill } }
-    | AcknowledgmentSent sent ->
-        { Type = "OrderAcknowledgmentSent"
-          Data =
-            box
-                { OrderAcknowledgmentSentDto.OrderId = OrderId.value sent.OrderId
-                  EmailAddress = EmailAddress.value sent.EmailAddress } }
 
 let toErrorDto (error: PlaceOrderError) : PlaceOrderErrorDto =
     match error with
@@ -55,3 +49,9 @@ let stockReservationToContract (applied: Ordering.Domain.ApplyStockReservation.A
         box
             { OrderCancelledDto.OrderId = OrderId.value order.OrderId
               ShortProductCodes = shortProducts |> List.map ProductCode.value }
+
+/// 確認メールを送ったこと → 公開契約
+let acknowledgmentToContract (sent: Ordering.Domain.AcknowledgeOrder.OrderAcknowledgmentSent) : obj =
+    box
+        { OrderAcknowledgmentSentDto.OrderId = OrderId.value sent.OrderId
+          EmailAddress = EmailAddress.value sent.EmailAddress }

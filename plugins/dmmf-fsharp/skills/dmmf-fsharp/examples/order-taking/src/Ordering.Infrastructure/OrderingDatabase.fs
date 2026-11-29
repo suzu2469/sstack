@@ -11,7 +11,8 @@ type OrderingTransaction =
     { Inbox: Inbox
       FindOrder: string -> OrderState option
       SaveOrder: OrderState -> unit
-      AddToOutbox: obj -> unit }
+      AddToOutbox: obj -> unit
+      MarkAcknowledged: string -> unit }
 
 /// 注文コンテキストの DB（本番では DB の接続）。
 /// 注文・アウトボックス・処理済みメッセージを同じ DB に置き、Transaction の中の書き込みを1つのトランザクションとしてまとめて反映する（ルール15）。
@@ -23,6 +24,7 @@ type OrderingDatabase() =
     let outbox = ResizeArray<OutboxMessage>()
     let dispatched = HashSet<Guid>()
     let processed = HashSet<Guid>()
+    let acknowledged = HashSet<string>()
 
     let findCommitted (orderId: string) : OrderState option =
         lock gate (fun () ->
@@ -36,6 +38,10 @@ type OrderingDatabase() =
     /// コミット済みの注文を読む（テストや画面向けの読み込み用）
     member _.TryFindOrder(orderId: string) : OrderState option = findCommitted orderId
 
+    /// コミット済みの記録で、確認メールを送ったかを読む
+    member _.IsAcknowledged(orderId: string) : bool =
+        lock gate (fun () -> acknowledged.Contains orderId)
+
     /// work の中の書き込みを、work が成功したらすべて反映し、例外で終われば何も反映しない。
     /// トランザクションは1つずつ順に実行する（本番では DB の分離レベルや行ロックに任せる）。
     member _.Transaction(work: OrderingTransaction -> Async<'T>) : Async<'T> =
@@ -46,6 +52,7 @@ type OrderingDatabase() =
                 let pendingOrders = Dictionary<string, OrderState>()
                 let pendingOutbox = ResizeArray<obj>()
                 let pendingProcessed = HashSet<Guid>()
+                let pendingAcknowledged = HashSet<string>()
 
                 let tx =
                     { Inbox =
@@ -57,7 +64,8 @@ type OrderingDatabase() =
                             | true, order -> Some order
                             | false, _ -> findCommitted orderId
                       SaveOrder = fun order -> pendingOrders[OrderId.value (OrderState.pricedOrder order).OrderId] <- order
-                      AddToOutbox = fun payload -> pendingOutbox.Add payload }
+                      AddToOutbox = fun payload -> pendingOutbox.Add payload
+                      MarkAcknowledged = fun orderId -> pendingAcknowledged.Add orderId |> ignore }
 
                 let! result = work tx
 
@@ -72,7 +80,10 @@ type OrderingDatabase() =
                         outbox.Add(OutboxMessage.create payload now)
 
                     for messageId in pendingProcessed do
-                        processed.Add messageId |> ignore)
+                        processed.Add messageId |> ignore
+
+                    for orderId in pendingAcknowledged do
+                        acknowledged.Add orderId |> ignore)
 
                 return result
             finally

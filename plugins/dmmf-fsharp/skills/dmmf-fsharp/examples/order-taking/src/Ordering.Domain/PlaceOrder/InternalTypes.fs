@@ -27,8 +27,5 @@ type internal ValidateOrder =
 type internal PriceOrder =
     GetProductPrice -> ValidatedOrder -> Result<PricedOrder, PricingError>
 
-type internal AcknowledgeOrder =
-    CreateOrderAcknowledgmentLetter -> SendOrderAcknowledgment -> PricedOrder -> Async<OrderAcknowledgmentSent option>
-
 /// 保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る
 type internal CreateEvents = PricedOrder -> PlaceOrderEvent list

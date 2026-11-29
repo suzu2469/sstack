@@ -3,6 +3,7 @@ namespace Ordering.Infrastructure
 open System
 open Ordering.Domain.Common
 open Ordering.Domain.PlaceOrder
+open Ordering.Domain.AcknowledgeOrder
 
 // 外部サービスの仮実装。本番では DB や外部 API を呼ぶ実装に差し替える。
 // 製品の情報は別のコンテキスト（カタログ）から取るので、ここではなく CatalogAdapter.fs にある。

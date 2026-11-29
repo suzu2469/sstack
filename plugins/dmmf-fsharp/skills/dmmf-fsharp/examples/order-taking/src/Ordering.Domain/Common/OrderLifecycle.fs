@@ -41,3 +41,8 @@ module OrderState =
         | PendingStock order
         | Confirmed order
         | Cancelled(order, _) -> order
+
+// ---- 依存: 注文を読み込む（ApplyStockReservation と AcknowledgeOrder の2つで使うので Common に置く。ルール13） ----
+
+/// 注文の今の状態を読み込む
+type FindOrder = OrderId -> Async<OrderState option>
