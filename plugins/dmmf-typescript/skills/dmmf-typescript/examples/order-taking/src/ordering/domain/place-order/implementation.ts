@@ -13,7 +13,6 @@ import {
 } from "../common/simple-types";
 import type { ValidationError } from "../../../shared-kernel/validation";
 import type {
-  AcknowledgeOrder,
   CreateEvents,
   PriceOrder,
   ValidatedOrderLine,
@@ -37,7 +36,7 @@ import type {
 } from "./public-types";
 
 // ルール5: ワークフローは小さな関数のパイプライン
-// Validate → Price → Acknowledge → CreateEvents
+// Validate → Price → CreateEvents → Save
 //
 // Result の合成は「失敗なら早期リターン」で書く（F# の let! に当たる）:
 //   const x = create(...);
@@ -192,25 +191,7 @@ const priceOrder: PriceOrder = (getProductPrice) => (order) => {
 };
 
 // ---------------------------------------------------------------
-// ステップ3: 確認メールの送信（I/O は依存として渡された関数経由）
-// ---------------------------------------------------------------
-
-const acknowledgeOrder: AcknowledgeOrder = (createLetter, sendAcknowledgment) => async (pricedOrder) => {
-  const sendResult = await sendAcknowledgment({
-    emailAddress: pricedOrder.customerInfo.emailAddress,
-    letter: createLetter(pricedOrder),
-  });
-
-  switch (sendResult) {
-    case "Sent":
-      return { orderId: pricedOrder.orderId, emailAddress: pricedOrder.customerInfo.emailAddress };
-    case "NotSent":
-      return undefined; // 送信失敗は注文全体の失敗にはしない
-  }
-};
-
-// ---------------------------------------------------------------
-// ステップ4: イベントの作成（純粋関数）
+// ステップ3: イベントの作成（純粋関数）
 // ---------------------------------------------------------------
 
 const createEvents: CreateEvents = (pricedOrder) => {
@@ -228,9 +209,10 @@ const createEvents: CreateEvents = (pricedOrder) => {
 };
 
 // ---------------------------------------------------------------
-// ワークフロー全体: 読み込み → 判断 → 保存 → 確認メール
+// ワークフロー全体: 読み込み → 判断 → 保存
 // 依存を先に受け取り、PlaceOrderWorkflow を返す。合成ルートで依存を渡して組み立てる。
 // 保存まで終えてから値を返すので、呼び出し側が保存を忘れることはない。
+// 確認メールはここでは送らない。保存（コミット）の後に、OrderPlaced を受けた acknowledge-order が送る。
 // ---------------------------------------------------------------
 
 export const placeOrder =
@@ -248,15 +230,5 @@ export const placeOrder =
     // 業務ルール: 受け付けた注文は、在庫の引き当てを待つ状態から始まる（ルール15）
     const events = createEvents(pricedOrder.value);
     await deps.savePlacedOrder({ kind: "PendingStock", order: pricedOrder.value }, events);
-
-    // 確認メールはトランザクションに入れられない外部への副作用なので、保存が成功してから送る。
-    // 送れたかどうかは呼び出し元に返すだけで、他のコンテキストには知らせない（アウトボックスに記録しない）
-    const acknowledgment = await acknowledgeOrder(
-      deps.createOrderAcknowledgmentLetter,
-      deps.sendOrderAcknowledgment,
-    )(pricedOrder.value);
-    const acknowledgmentEvents: readonly PlaceOrderEvent[] =
-      acknowledgment === undefined ? [] : [{ kind: "AcknowledgmentSent", acknowledgment }];
-
-    return ok([...events, ...acknowledgmentEvents]);
+    return ok(events);
   };

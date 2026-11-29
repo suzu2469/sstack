@@ -29,6 +29,7 @@ src/
       common/               複数のワークフローで使う型（制約付きの単純型、複合型、注文の状態）
       place-order/          注文を受け付ける。外には index.ts から公開するものだけを見せる
       apply-stock-reservation/ 在庫の引き当て結果を注文に反映する
+      acknowledge-order/    確認メールを送る（OrderPlaced を受けて、コミットの後に動く）
     infrastructure/         依存の関数の実装（保存・外部サービス）、腐敗防止層、DTO の変換、イベントの受け取り、組み立て、エンドポイント
   catalog/
     contracts/              カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
@@ -72,6 +73,8 @@ tests/                      ワークフロー、プロパティベース、HTTP
 | `src/shared-kernel/validation.ts` | `ValidationError` と、制約付きの型を作るヘルパー | 1, 13 |
 | `src/ordering/domain/common/order-lifecycle.ts` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
 | `src/ordering/domain/apply-stock-reservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
+| `src/ordering/domain/acknowledge-order/` | 確認メールを送るワークフロー。注文の保存とは別のワークフローにし、OrderPlaced を受けて動く。送ったかどうかの記録で2回目を防ぐ | 7, 15 |
+| `src/ordering/infrastructure/acknowledge-order/` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない） | 7, 15 |
 | `src/ordering/infrastructure/order-storage.ts` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
 | `src/ordering/infrastructure/apply-stock-reservation/` | 在庫のイベントの受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
 | `src/ordering/infrastructure/ordering-database.ts` | 注文の DB の代わり（`transaction` の中の書き込みを、すべて反映するか何も反映しないか） | 15 |
@@ -93,6 +96,7 @@ tests/                      ワークフロー、プロパティベース、HTTP
 | `tests/catalog.test.ts` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/stock-reservation.test.ts` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
 | `tests/cross-context-flow.test.ts` | 注文 → 在庫 → 注文の流れ（確定、取り消し、重複配信、配信失敗の再試行）のテスト | 15 |
+| `tests/acknowledge-order.test.ts` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録しない） | 7 |
 | `tests/http.test.ts` | HTTP の入口から出口までのテスト（サーバーを起動せず `app.request` で呼ぶ） | 8 |
 | `tests/architecture.test.ts` | 依存の向きの検査 | 7, 12, 14 |
 
@@ -108,4 +112,4 @@ tests/                      ワークフロー、プロパティベース、HTTP
 
 - TypeScript は 6.0 系にしています。typescript-eslint がまだ TypeScript 7 に対応していないためです（作成時点）。対応したら上げてください。
 - 金額は本と同じ値を使うために `number` のままにしています。本番では整数の最小単位（円、セント）で持つか、decimal のライブラリを使ってください。
-- 作成時に `npm run check`（型チェック、lint、依存の向き、44件のテスト）と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。
+- 作成時に `npm run check`（型チェック、lint、依存の向き、49件のテスト）と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。

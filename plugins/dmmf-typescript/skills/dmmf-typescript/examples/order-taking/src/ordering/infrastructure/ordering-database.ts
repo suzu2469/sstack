@@ -7,6 +7,7 @@ export type OrderingTransaction = Inbox & {
   readonly findOrder: (orderId: string) => OrderState | undefined;
   readonly saveOrder: (order: OrderState) => void;
   readonly addToOutbox: (event: ContractEvent) => void;
+  readonly markAcknowledged: (orderId: string) => void;
 };
 
 /**
@@ -20,11 +21,17 @@ export class OrderingDatabase {
   private readonly outbox: OutboxMessage[] = [];
   private readonly dispatched = new Set<string>();
   private readonly processed = new Set<string>();
+  private readonly acknowledged = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
 
   /** コミット済みの注文を読む（テストや画面向けの読み込み用） */
   findOrder(orderId: string): OrderState | undefined {
     return this.orders.get(orderId);
+  }
+
+  /** コミット済みの記録で、確認メールを送ったかを読む */
+  isAcknowledged(orderId: string): boolean {
+    return this.acknowledged.has(orderId);
   }
 
   /**
@@ -36,6 +43,7 @@ export class OrderingDatabase {
       const orders = new Map<string, OrderState>();
       const outbox: ContractEvent[] = [];
       const processed = new Set<string>();
+      const acknowledged = new Set<string>();
       const tx: OrderingTransaction = {
         findOrder: (orderId) => orders.get(orderId) ?? this.orders.get(orderId),
         saveOrder: (order) => {
@@ -48,6 +56,9 @@ export class OrderingDatabase {
         markProcessed: (messageId) => {
           processed.add(messageId);
         },
+        markAcknowledged: (orderId) => {
+          acknowledged.add(orderId);
+        },
       };
 
       const result = await work(tx);
@@ -57,6 +68,7 @@ export class OrderingDatabase {
       orders.forEach((order, orderId) => this.orders.set(orderId, order));
       outbox.forEach((event) => this.outbox.push(createOutboxMessage(event, now)));
       processed.forEach((messageId) => this.processed.add(messageId));
+      acknowledged.forEach((orderId) => this.acknowledged.add(orderId));
       return result;
     };
 

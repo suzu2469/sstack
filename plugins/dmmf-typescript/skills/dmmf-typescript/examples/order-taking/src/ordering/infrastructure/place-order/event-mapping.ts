@@ -1,7 +1,6 @@
 import type { OrderingEventDto, PricedOrderLineDto } from "../../contracts";
 import {
   BillingAmount,
-  EmailAddress,
   OrderId,
   OrderLineId,
   OrderQuantity,
@@ -38,14 +37,6 @@ export const toContract = (domainEvent: PlaceOrderEvent): OrderingEventDto => {
         data: {
           orderId: OrderId.value(domainEvent.billable.orderId),
           amountToBill: BillingAmount.value(domainEvent.billable.amountToBill),
-        },
-      };
-    case "AcknowledgmentSent":
-      return {
-        type: "OrderAcknowledgmentSent",
-        data: {
-          orderId: OrderId.value(domainEvent.acknowledgment.orderId),
-          emailAddress: EmailAddress.value(domainEvent.acknowledgment.emailAddress),
         },
       };
   }

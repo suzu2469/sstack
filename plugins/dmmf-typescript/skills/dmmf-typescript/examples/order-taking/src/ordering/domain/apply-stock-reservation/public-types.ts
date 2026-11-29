@@ -1,5 +1,5 @@
 import type { Result } from "../../../lib/result";
-import type { CancelledOrder, ConfirmedOrder, OrderState, PricedOrder } from "../common/order-lifecycle";
+import type { CancelledOrder, ConfirmedOrder, FindOrder, PricedOrder } from "../common/order-lifecycle";
 import type { OrderId, ProductCode } from "../common/simple-types";
 
 // =====================================================================
@@ -27,9 +27,6 @@ export type ApplyStockReservationError =
   | { readonly kind: "OrderAlreadyResolved"; readonly orderId: OrderId };
 
 // ---- 依存（I/O） ----
-
-/** 注文の今の状態を読み込む */
-export type FindOrder = (orderId: OrderId) => Promise<OrderState | undefined>;
 
 /**
  * 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。

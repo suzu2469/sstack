@@ -5,13 +5,10 @@ import type { ValidationError } from "../../../shared-kernel/validation";
 import type {
   CheckAddressExists,
   CheckProductCodeExists,
-  CreateOrderAcknowledgmentLetter,
   GetProductPrice,
-  OrderAcknowledgmentSent,
   PlaceOrderEvent,
   PricedOrder,
   PricingError,
-  SendOrderAcknowledgment,
   UnvalidatedOrder,
 } from "./public-types";
 
@@ -46,11 +43,6 @@ export type ValidateOrder = (
 export type PriceOrder = (
   getProductPrice: GetProductPrice,
 ) => (order: ValidatedOrder) => Result<PricedOrder, PricingError>;
-
-export type AcknowledgeOrder = (
-  createLetter: CreateOrderAcknowledgmentLetter,
-  sendAcknowledgment: SendOrderAcknowledgment,
-) => (order: PricedOrder) => Promise<OrderAcknowledgmentSent | undefined>;
 
 /** 保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る */
 export type CreateEvents = (order: PricedOrder) => readonly PlaceOrderEvent[];

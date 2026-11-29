@@ -15,12 +15,7 @@ type Saved = { readonly order: PendingStockOrder; readonly events: readonly Plac
 
 // 依存は関数なので、モックライブラリなしでラムダを渡すだけでテストできる。
 // 保存の依存も関数なので、保存された内容を配列に記録して確かめる。
-const createDependencies = (
-  productExists: boolean,
-  unitPrice: number,
-  saved: Saved[] = [],
-  sent: string[] = [],
-): PlaceOrderDependencies => {
+const createDependencies = (productExists: boolean, unitPrice: number, saved: Saved[] = []): PlaceOrderDependencies => {
   const price = Price.create("Price", unitPrice);
   if (!price.ok) throw new Error(`テストの単価が不正です: ${price.error.message}`);
 
@@ -28,11 +23,6 @@ const createDependencies = (
     checkProductCodeExists: () => productExists,
     checkAddressExists: (address) => Promise.resolve(ok({ kind: "CheckedAddress", address })),
     getProductPrice: () => price.value,
-    createOrderAcknowledgmentLetter: () => ({ kind: "HtmlString", html: "<p>ありがとうございます</p>" }),
-    sendOrderAcknowledgment: (acknowledgment) => {
-      sent.push(String(acknowledgment.emailAddress));
-      return Promise.resolve("Sent");
-    },
     savePlacedOrder: (order, events) => {
       saved.push({ order, events });
       return Promise.resolve();
@@ -61,9 +51,9 @@ const createOrder = (emailAddress: string, productCode: string, quantity: number
 const kinds = (events: readonly PlaceOrderEvent[]) => events.map((e) => e.kind);
 
 describe("注文を受け付ける", () => {
-  it("正しい注文ならイベントが3つ発行される", async () => {
+  it("正しい注文ならイベントが2つ発行される（確認メールは別のワークフローが送る）", async () => {
     const result = await createWorkflow(true, 10)(createOrder("taro@example.com", "W1234", 2));
-    expect(result.ok && kinds(result.value)).toEqual(["OrderPlaced", "BillableOrderPlaced", "AcknowledgmentSent"]);
+    expect(result.ok && kinds(result.value)).toEqual(["OrderPlaced", "BillableOrderPlaced"]);
   });
 
   it("請求額は単価と数量から計算される", async () => {
@@ -109,30 +99,25 @@ describe("注文を受け付ける", () => {
     expect(result.ok).toBe(true);
     expect(saved).toHaveLength(1);
     expect(saved[0]?.order.kind).toBe("PendingStock");
-    // 確認メールの送信は保存の後なので、保存するイベントには含まれない
     expect(kinds(saved[0]?.events ?? [])).toEqual(["OrderPlaced", "BillableOrderPlaced"]);
   });
 
-  it("検証エラーなら何も保存せず、確認メールも送らない", async () => {
+  it("検証エラーなら何も保存しない", async () => {
     const saved: Saved[] = [];
-    const sent: string[] = [];
-    await placeOrder(createDependencies(true, 10, saved, sent))(createOrder("not-an-email", "W1234", 2));
+    await placeOrder(createDependencies(true, 10, saved))(createOrder("not-an-email", "W1234", 2));
     expect(saved).toEqual([]);
-    expect(sent).toEqual([]);
   });
 
-  it("保存に失敗したら確認メールを送らない（インフラの障害は reject で伝わる）", async () => {
-    const sent: string[] = [];
+  it("保存に失敗したらインフラの障害として reject で伝わる", async () => {
     const workflow = placeOrder({
-      ...createDependencies(true, 10, [], sent),
+      ...createDependencies(true, 10),
       savePlacedOrder: () => Promise.reject(new Error("DB に接続できません")),
     });
     await expect(workflow(createOrder("taro@example.com", "W1234", 2))).rejects.toThrow("DB に接続できません");
-    expect(sent).toEqual([]);
   });
 
   it("請求額が0ならBillableOrderPlacedは発行されない", async () => {
     const result = await createWorkflow(true, 0)(createOrder("taro@example.com", "W1234", 1));
-    expect(result.ok && kinds(result.value)).toEqual(["OrderPlaced", "AcknowledgmentSent"]);
+    expect(result.ok && kinds(result.value)).toEqual(["OrderPlaced"]);
   });
 });

@@ -1,13 +1,7 @@
 import type { Result } from "../../../lib/result";
 import type { Address } from "../common/compound-types";
 import type { PendingStockOrder, PricedOrder } from "../common/order-lifecycle";
-import type {
-  BillingAmount,
-  EmailAddress,
-  OrderId,
-  Price,
-  ProductCode,
-} from "../common/simple-types";
+import type { BillingAmount, OrderId, Price, ProductCode } from "../common/simple-types";
 import type { ValidationError } from "../../../shared-kernel/validation";
 
 // =====================================================================
@@ -59,15 +53,11 @@ export type BillableOrderPlaced = {
   readonly amountToBill: BillingAmount;
 };
 
-export type OrderAcknowledgmentSent = {
-  readonly orderId: OrderId;
-  readonly emailAddress: EmailAddress;
-};
-
+// 確認メールは、OrderPlaced を受けて動く別のワークフロー（acknowledge-order）が送る。
+// 外の世界への副作用で区切ってワークフローを分ける（本の「長く続くワークフロー」の考え方）。
 export type PlaceOrderEvent =
   | { readonly kind: "OrderPlaced"; readonly order: OrderPlaced }
-  | { readonly kind: "BillableOrderPlaced"; readonly billable: BillableOrderPlaced }
-  | { readonly kind: "AcknowledgmentSent"; readonly acknowledgment: OrderAcknowledgmentSent };
+  | { readonly kind: "BillableOrderPlaced"; readonly billable: BillableOrderPlaced };
 
 // ---- エラー ----
 
@@ -78,7 +68,7 @@ export type PlaceOrderError =
   | { readonly kind: "Pricing"; readonly error: PricingError };
 
 // ---- ワークフロー本体の型 ----
-// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
+// 読み込み → 判断 → 保存までをワークフローが行う（ルール7）。I/O はすべて下の依存の関数を通す。
 // ドメインのエラーは Result で返す。Promise が reject するのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 export type PlaceOrderWorkflow = (
@@ -100,19 +90,6 @@ export type CheckAddressExists = (
 
 export type GetProductPrice = (productCode: ProductCode) => Price;
 
-export type HtmlString = { readonly kind: "HtmlString"; readonly html: string };
-
-export type OrderAcknowledgment = {
-  readonly emailAddress: EmailAddress;
-  readonly letter: HtmlString;
-};
-
-export type CreateOrderAcknowledgmentLetter = (order: PricedOrder) => HtmlString;
-
-export type SendResult = "Sent" | "NotSent";
-
-export type SendOrderAcknowledgment = (acknowledgment: OrderAcknowledgment) => Promise<SendResult>;
-
 /**
  * 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
  * 全部保存されるか、何も保存されないかのどちらか（infrastructure がトランザクションとアウトボックスで実装する。ルール15）。
@@ -124,7 +101,5 @@ export type PlaceOrderDependencies = {
   readonly checkProductCodeExists: CheckProductCodeExists;
   readonly checkAddressExists: CheckAddressExists;
   readonly getProductPrice: GetProductPrice;
-  readonly createOrderAcknowledgmentLetter: CreateOrderAcknowledgmentLetter;
-  readonly sendOrderAcknowledgment: SendOrderAcknowledgment;
   readonly savePlacedOrder: SavePlacedOrder;
 };

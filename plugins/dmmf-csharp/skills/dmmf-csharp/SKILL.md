@@ -78,7 +78,8 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 - 依存は名前付きの delegate 型で定義して引数で渡す（`CheckProductCodeExists`、`GetProductPrice`、`SavePlacedOrder` など）。`Func<...>` は使わない（DI に登録したときに型がぶつかるため）。
 - **ワークフローは「読み込み → 判断 → 保存」までを行う。** 読み込みも保存（書き込み）も依存の delegate にして、ワークフローの一番外側の関数から呼ぶ。検証・計算・状態遷移などの判断は I/O を含まない純粋関数に分け、単体でテストできるようにする。
 - 保存の依存は「状態と、他のコンテキストに知らせるイベントを、まとめて保存する」delegate にする（`delegate Task SavePlacedOrder(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events)` など）。全部保存されるか何も保存されないかは、その実装（Infrastructure の `DbContext.SaveChanges` とアウトボックス）が保証する。保存できる状態は型で絞る（引き当て待ちの注文だけ、など）。
-- メール送信のようにトランザクションに入れられない外部への副作用は、保存が成功してから行う。
+- **トランザクションの後に行いたいこと（メール送信など外部への副作用）は、別のワークフローに分ける。** 保存と一緒にイベントをアウトボックスに記録し、コミットの後にそのイベントで動く小さなワークフローで行う（お手本の `AcknowledgeOrder`。本の「長く続くワークフローは、外の世界を待つところで分ける」に当たる）。同じワークフローの中で保存の後に続けて呼ぶと、呼ばれ方によってはコミットの前に実行され、失敗しても送り直されない。
+- 外部への副作用を含むワークフローはトランザクションで包まない。2回目の実行は、業務の記録（送ったかどうか）で防ぐ。送信と記録の間で落ちれば2回送られうるので、必要なら送信サービスの冪等キーを使う。
 - **Infrastructure にアプリケーションの振る舞いを書かない。** Infrastructure に書くのは、依存の delegate に合うメソッドの実装（どう読み書きするか）、DTO と腐敗防止層の変換、技術的な処理（トランザクション、重複配信の除外、アウトボックスの配信）、DI の登録とエンドポイントだけ。何を読み、何を判断し、何をいつ保存するかは Domain に書く。
 - **合成ルートは .NET の DI で組み立てる。** インフラの実装（`DbContext` や `HttpClient` を使うクラス）は DI に登録し、ファクトリでそれらを解決してワークフローの delegate に組み立て、delegate 型として登録する。エンドポイントやハンドラーは delegate を `[FromServices]` で受け取る。
 - ドメイン層に `IServiceProvider`、`IServiceCollection`、コンストラクタ注入のサービスクラスを持ち込まない。DI の登録コードは各コンテキストの Infrastructure 層（`<Context>Module.cs` と `<Workflow>CompositionRoot.cs`）に置く。

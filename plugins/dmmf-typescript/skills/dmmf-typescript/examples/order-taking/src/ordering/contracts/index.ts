@@ -21,7 +21,7 @@ export type BillableOrderPlacedDto = {
   readonly amountToBill: number;
 };
 
-/** 確認メールを送った（POST /orders の応答で返す。保存の後に送るので、アウトボックスには記録しない） */
+/** 確認メールを送った（AcknowledgeOrder ワークフローが送ったことを保存するときに、アウトボックスに記録する） */
 export type OrderAcknowledgmentSentDto = {
   readonly orderId: string;
   readonly emailAddress: string;

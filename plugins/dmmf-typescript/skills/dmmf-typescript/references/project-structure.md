@@ -17,12 +17,14 @@ src/
       common/                 複数のワークフローで使う型（simple-types.ts、compound-types.ts、order-lifecycle.ts）
       place-order/            ワークフロー（public-types.ts、internal-types.ts、implementation.ts、index.ts）
       apply-stock-reservation/ 在庫の引き当て結果を注文に反映するワークフロー
+      acknowledge-order/      確認メールを送るワークフロー（OrderPlaced を受けて動く）
     infrastructure/           依存の関数の実装（保存・読み込み）、腐敗防止層、DTO の変換、イベントの受け取り、組み立て、エンドポイント
       ordering-module.ts      注文コンテキストの入口（compose、mapEndpoints）
       ordering-database.ts    注文の DB の代わり（状態・アウトボックス・処理済みメッセージを1つのトランザクションで）
       order-storage.ts        ワークフローの保存・読み込みの依存の実装
       place-order/            ワークフローごとのインフラ（腐敗防止層、DTO、外部サービス、イベントの変換）
       apply-stock-reservation/ 在庫のイベントの受け取りと腐敗防止層
+      acknowledge-order/      自分の OrderPlaced の受け取り（トランザクションで包まない）
   catalog/
     contracts/                カタログが外に公開する契約（ProductSummary、CatalogQueries、ProductRegisteredDto）
     domain/

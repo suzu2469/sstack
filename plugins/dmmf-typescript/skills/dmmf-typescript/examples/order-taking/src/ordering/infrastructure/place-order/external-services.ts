@@ -1,5 +1,6 @@
 import { EmailAddress } from "../../domain/common/simple-types";
-import type { CheckAddressExists, SendOrderAcknowledgment } from "../../domain/place-order";
+import type { SendOrderAcknowledgment } from "../../domain/acknowledge-order";
+import type { CheckAddressExists } from "../../domain/place-order";
 import { err, ok } from "../../../lib/result";
 
 // 外部サービスの仮実装。本番では DB や外部 API を呼ぶ実装に差し替える。

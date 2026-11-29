@@ -46,3 +46,8 @@ export type CancelledOrder = {
 };
 
 export type OrderState = PendingStockOrder | ConfirmedOrder | CancelledOrder;
+
+// ---- 依存: 注文を読み込む（ApplyStockReservation と AcknowledgeOrder の2つで使うので common に置く。ルール13） ----
+
+/** 注文の今の状態を読み込む */
+export type FindOrder = (orderId: OrderId) => Promise<OrderState | undefined>;

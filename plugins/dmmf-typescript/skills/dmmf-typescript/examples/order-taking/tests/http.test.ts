@@ -24,7 +24,7 @@ const orderForm = (emailAddress: string) => ({
 });
 
 describe("POST /orders", () => {
-  it("正しい注文なら 202 と契約の形のイベントを返す（在庫の引き当てはこの後イベントで行う）", async () => {
+  it("正しい注文なら 202 と契約の形のイベントを返す（在庫の引き当てと確認メールはこの後イベントで行う）", async () => {
     const response = await post(orderForm("taro@example.com"));
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual([
@@ -37,7 +37,6 @@ describe("POST /orders", () => {
         },
       },
       { type: "BillableOrderPlaced", data: { orderId: "ORDER-001", amountToBill: 20 } },
-      { type: "OrderAcknowledgmentSent", data: { orderId: "ORDER-001", emailAddress: "taro@example.com" } },
     ]);
   });
 

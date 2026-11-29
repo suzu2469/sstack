@@ -32,6 +32,26 @@ const orderOf = (system: System, orderId: string): OrderState => {
 };
 
 describe("注文 → 在庫 → 注文", () => {
+  it("確認メールはコミットの後に OrderPlaced を受けて1回だけ送られる", async () => {
+    const mails: string[] = [];
+    const system = createSystem({ log: (message) => void (message.startsWith("[メール送信]") && mails.push(message)) });
+    await placeOrder(system, "ORDER-6", "W1234", 1);
+    expect(mails).toEqual([]); // 注文の受付ではまだ送らない
+
+    const orderPlaced = system.ordering.outbox.getPending().find((message) => message.event.type === "OrderPlaced");
+    if (orderPlaced === undefined) throw new Error("OrderPlaced がアウトボックスにありません");
+
+    await dispatch(system);
+    expect(mails).toHaveLength(1);
+
+    // 同じ OrderPlaced がもう一度届いても、送ったかどうかの記録を見て2回目は送らない
+    for (const handler of system.handlers.filter((h) => h.eventType === "OrderPlaced")) {
+      await handler.handle(orderPlaced);
+    }
+    await dispatch(system);
+    expect(mails).toHaveLength(1);
+  });
+
   it("注文した直後は引き当て待ちで、在庫が引き当てられると確定する", async () => {
     const system = createSystem({ log: () => {} });
     await placeOrder(system, "ORDER-1", "W1234", 3);
