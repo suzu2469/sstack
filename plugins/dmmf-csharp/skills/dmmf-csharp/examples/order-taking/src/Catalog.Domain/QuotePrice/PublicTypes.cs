@@ -1,3 +1,4 @@
+// 流れは docs/workflows/quote-price.md（ワークフローの文書）。型より先にそちらを読む。
 using Catalog.Domain.Common;
 using SharedKernel;
 

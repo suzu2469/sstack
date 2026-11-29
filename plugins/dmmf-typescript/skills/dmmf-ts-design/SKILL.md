@@ -1,25 +1,27 @@
 ---
 name: dmmf-ts-design
 description: >
-  Use to design TS workflow types first. DMMF, no impl.
+  Design a TS workflow doc first, then build it. DMMF.
   This skill should be used when the user wants to design a new domain workflow or use case in TypeScript
-  before implementing it, e.g. "/dmmf-ts-design", "ワークフローを設計して", "型から設計したい",
-  "新しいユースケースのドメインモデルを考えて", "design the types for this workflow".
-  It produces type definitions only (no implementation) and stops for the user's review.
+  before implementing it, e.g. "/dmmf-ts-design", "ワークフローを設計して", "ワークフローの文書を書いて",
+  "型から設計したい", "新しいユースケースのドメインモデルを考えて", "design this workflow".
+  It writes a workflow document in the DMMF style and stops for the user's review; after approval
+  it writes the types and the implementation together and verifies them.
 argument-hint: "[ワークフローの説明 例: 注文をキャンセルする]"
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
-# 型から設計する（/dmmf-ts-design）
+# ワークフローから設計する（/dmmf-ts-design）
 
 対象のワークフロー: $ARGUMENTS
 
-『Domain Modeling Made Functional』の流れに沿って、**型だけ**を設計する。実装は書かない。
+『Domain Modeling Made Functional』の流れに沿って、型より先に**ワークフローの文書**を書き、承認をもらう。
+承認は文書で1回だけ取る。承認の後は、型と実装をまとめて書き、チェックとテストを通してから報告する（型だけを見せて承認を待つことはしない。型は実装と合わせて見ないとレビューしきれないため）。
 
 ## 手順
 
-1. **ルールとお手本を読む。** `dmmf-typescript` スキルを読み込み、そのお手本（`examples/order-taking/src/ordering/domain/place-order/public-types.ts` と `internal-types.ts`、`src/ordering/domain/common/simple-types.ts`、`src/lib/result.ts`）を読む。`dmmf-typescript` スキルの `references/project-structure.md` でフォルダー構成も確認する。既存のコードベースにドメイン層があれば、その命名・フォルダー・共有の型（`ValidationError`、`Result` など）も確認する。
+1. **ルールとお手本を読む。** `dmmf-typescript` スキルを読み込み、`references/workflow-document.md`（文書の書き方）と、お手本の文書（`examples/order-taking/docs/workflows/README.md` と `place-order.md`）、お手本のコード（`src/ordering/domain/place-order/public-types.ts`・`internal-types.ts`・`implementation.ts`、`src/ordering/domain/common/simple-types.ts`、`src/lib/result.ts`）を読む。`references/project-structure.md` でフォルダー構成も確認する。既存のコードベースに `docs/workflows/` やドメイン層があれば、その命名・フォルダー・共有の型（`ValidationError`、`Result` など）も確認する。
 
 2. **ワークフローにすべきかを判断する。** `dmmf-typescript` スキルのルール11と `references/workflow-or-not.md` に従う。コマンドなら原則ワークフローとして続ける（ルールが少なければ小さなワークフローでよい）。クエリでも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローとして続ける（出力はイベントではなく読み取りの結果）。「見てよいものを絞り込んで返すだけ」のクエリなら、ワークフローにせず、ポリシーを通す薄いクエリとして作ることを提案して止まる。別のコンテキストの情報が必要なら、`dmmf-typescript` スキルの `references/cross-context.md` に従って、必要なものを依存として宣言する。
 
@@ -33,24 +35,29 @@ metadata:
    - 他のコンテキストの状態も変える必要があるか。ある場合、同時でないと困るのか、少し遅れて整合すればよいのか（ルール15）
    - 各項目の制約（文字数、範囲、形式、必須かどうか）
    - 「AまたはB」になる選択肢と、「少なくとも一方は必須」のような業務ルール
-   ユーザーが不在なら、最も自然な解釈で進め、仮定を設計メモに書く。
+   ユーザーが不在なら、最も自然な解釈で進め、仮定を文書の「決めたこと・未決事項」に書く。
 
-4. **型を書く。** お手本と同じ構成で、そのコンテキストの domain（`src/<ctx>/domain/<workflow>/`）に次を作る。コンテキストがまだなければ、`src/<ctx>/contracts`、`src/<ctx>/domain`、`src/<ctx>/infrastructure` の3つを作る。
-   - `public-types.ts`：未検証の入力（`Unvalidated*`、ここだけプリミティブ可）、出力イベントの判別共用体、エラーの判別共用体、ワークフロー本体の関数の型、依存の関数の型と依存の一覧（`<Workflow>Dependencies`）。コマンドなら、保存の依存（状態と他に知らせるイベントをまとめて保存する関数の型。例：`SavePlacedOrder = (order: PendingStockOrder, events: readonly PlaceOrderEvent[]) => Promise<void>`）も依存に含める。ワークフローは読み込み → 判断 → 保存までを行う
-   - `internal-types.ts`：途中の状態の型と、各ステップの関数の型（例：`type PriceOrder = (getProductPrice: GetProductPrice) => (order: ValidatedOrder) => Result<PricedOrder, PricingError>`）
-   - 新しい制約付きの単純型が必要なら、まずそのワークフローのフォルダーの `simple-types.ts` に追加する（ブランド型 + 同名のコンパニオンの `create` / `value`。2つ目のワークフローで必要になったら `common/simple-types.ts` に移す）。`create` の本体は `err({ fieldName, message: "未実装" })` でよい（実装フェーズで置き換える）
-   - フィールドはすべて `readonly`、配列は `readonly T[]`、型は `type` で書く
-   - 各ステップの実装（`implementation.ts`）は**書かない**。`index.ts` は `export type * from "./public-types";` だけにしておく
+4. **ワークフローの文書を書く。** `references/workflow-document.md` の書き方で `docs/workflows/<ワークフロー名>.md` を書き、`docs/workflows/README.md`（一覧とイベントのつながり）に1行足す。読み込み → 判断 → 保存の順に並べ、保存の後に外の世界へ何かをする（メール送信など）なら、イベントで動く別のワークフローの文書に分ける（ルール7）。型名は括弧の中に添えるだけにし、コードは書かない。
 
-5. **型チェックが通るか確認する。** `tsc --noEmit`（お手本では `npm run typecheck`）が使えれば実行し、型の誤りを直す。
-
-6. **設計メモを提示して止まる。** 次の形で短くまとめ、ユーザーの確認を待つ。承認されるまで実装に進まない。
-   - 状態の流れ（例：`UnvalidatedOrder → ValidatedOrder → PricedOrder`）
-   - ワークフローのシグネチャ（入力 → 出力イベント / エラー）
-   - 依存（I/O）の一覧（読み込み・保存・外部サービス）。別のコンテキストへの依存は、どの contracts に腐敗防止層でつなぐ想定かも書く
-   - 他のコンテキストに伝えるイベントと、受け取るイベント。待っている間の状態をどの型で表すか（ルール15）
-   - 型で表現した業務ルール（どの判別共用体や制約付きの型で表したか）
+5. **文書を見せて止まる。** 次の形で短くまとめ、承認を待つ。承認されるまで型も実装も書かない。
+   - 流れ（ステップの順番と、各ステップで失敗したらどう終わるか）
+   - 保存するもの（何をまとめて保存するか）と、出すイベント・その後に動くワークフロー
+   - 他のコンテキストへの依存と、どの公開契約につなぐか
    - 新しく出てきた用語（`docs/glossary.md` への追記案）
-   - 仮定したこと・確認したいこと
+   - 仮定したこと・決めてほしいこと
+   GitHub でレビューしてもらう場合は、文書をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。
 
-承認後に実装を頼まれたら、`dmmf-typescript` スキルのルールに従って `implementation.ts` と制約付きの型の `create` を実装して `"未実装"` をすべて置き換え、`index.ts` からワークフローの関数を公開する。あわせて、コンテキストの infrastructure にインフラの実装（仮実装でもよい）を用意し、`<ctx>-module.ts` の `compose` で依存を渡してワークフローを組み立て、`mapEndpoints` にエンドポイントを足す。最後に型チェック・lint・依存の向きの検査・テストを実行する。
+6. **承認の後、型と実装をまとめて書く。** `dmmf-typescript` スキルのルールに従い、文書の1行が型や関数の1つに対応するように書く。
+   - 型: そのコンテキストの domain（`src/<ctx>/domain/<workflow>/`）に `public-types.ts`（入力・イベント・エラー・ワークフロー本体と依存の関数の型、`<Workflow>Dependencies`）、`internal-types.ts`（途中の状態とステップの関数の型）、`implementation.ts`、`index.ts` を作る。コンテキストがまだなければ `src/<ctx>/contracts`・`domain`・`infrastructure` を作る。新しい制約付きの単純型は、まずワークフローのフォルダーの `simple-types.ts` に置く。
+   - 型のファイルの先頭に、文書へのパスをコメントで書く（`// 流れは docs/workflows/<ワークフロー名>.md`）。
+   - 実装: 文書のステップと同じ名前・同じ順番の関数にし、ワークフロー本体は読み込み → 判断 → 保存の順に書く（ルール7）。
+   - infrastructure: 依存の実装（仮実装でもよい）、DTO の変換、`<ctx>-module.ts` の `compose` での組み立て、エンドポイントやイベントのハンドラー。
+   - テスト: ワークフローの単体テスト（依存は関数で渡す）。成功、文書に書いた失敗ごとの結果、失敗したら何も保存しないこと。
+   書いている途中で文書と合わないことが分かったら、勝手にコードだけを変えず、文書を直して報告で知らせる（流れが大きく変わるなら、ここで止めて確認する）。
+
+7. **確かめて報告する。** 型チェック・lint・依存の向きの検査・テスト（お手本では `npm run check`）を実行し、`references/checklist.md` で自己点検して、違反を直す。大きな変更では `dmmf-ts-reviewer` エージェントにレビューさせる。報告には次を書く。
+   - 文書のステップと、実装の関数・型の対応（ファイルのパス付き）
+   - 文書から変えた点と、その理由
+   - テストの結果（実行できなかったものは、そう書く）
+
+ユーザーが「型も先に見たい」と言ったときだけ、手順6で型を書いた時点で止めて見せる。

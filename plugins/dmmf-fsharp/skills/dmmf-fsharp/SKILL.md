@@ -17,11 +17,12 @@ metadata:
 Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
 
 同梱資料（このスキルのディレクトリからの相対パス）:
-- `examples/order-taking/` — 本の注文ワークフローを F# で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `src/Ordering.Domain/PlaceOrder/PublicTypes.fs`、`InternalTypes.fs`、`Implementation.fs`、`Common/SimpleTypes.fs` を読む
+- `examples/order-taking/` — 本の注文ワークフローを F# で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `docs/workflows/README.md` と `docs/workflows/place-order.md`、 `src/Ordering.Domain/PlaceOrder/PublicTypes.fs`、`InternalTypes.fs`、`Implementation.fs`、`Common/SimpleTypes.fs` を読む
 - `references/fsharp-tips.md` — F# でつまずきやすい点（レコードのフィールド名の衝突、コンパイル順、FsToolkit の使い方）
 - `references/checklist.md` — レビューチェックリスト
 - `references/project-structure.md` — プロジェクト構成（コンテキストごとの Contracts / Domain / Infrastructure）と依存の向き
 - `references/project-setup.md` — ビルド設定・アーキテクチャテストの入れ方
+- `references/workflow-document.md` — ワークフローの文書の書き方（型や実装より先に書き、承認をもらう）
 - `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
 - `references/cross-context.md` — ワークフローやコンテキストをまたぐ依存の扱い方
 - `references/cross-context-updates.md` — 1つのリクエストで複数のコンテキストを更新したいときの扱い方（イベント、アウトボックス、冪等、サガ）
@@ -29,10 +30,10 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を F# で実践す�
 ## 作業手順（必須）
 
 1. **ワークフローにすべきかを判断する。** ルール11に従う。コマンドは原則ワークフローにする。クエリも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローにする。「見てよいものを絞り込んで返すだけ」のクエリだけを、ポリシーを通す薄いクエリ（Domain の小さな関数）として作る。
-2. **型だけを先に書く。** ワークフローの入力・状態・出力イベント・エラー・依存（I/O）、各ステップの関数の型を定義する。実装はまだ書かない。新しいワークフローなら `/dmmf-fs-design` の手順に従う。
-3. **型定義をユーザーに見せて確認を取る。** 用語がユビキタス言語（`docs/glossary.md` があればそれ）と合っているかも確認する。
-4. 承認後に実装する。
-5. `references/checklist.md` で自己点検し、違反を直してから報告する。大きな変更では `dmmf-fs-reviewer` エージェントにレビューさせる。
+2. **ワークフローの文書を書く。** 新しいワークフローや流れが変わる修正では、型や実装より先に `docs/workflows/<ワークフロー名>.md` に流れ（入力・出力・失敗・保存・ステップ・依存・イベントのつながり）を書く。書き方は `references/workflow-document.md`、手順は `/dmmf-fs-design`。用語はユビキタス言語（`docs/glossary.md` があればそれ）に合わせる。
+3. **文書をユーザーに見せて承認を取る。** 承認はこの1回だけ。型だけを先に見せて承認を待つことはしない（型は実装と合わせて見ないとレビューしきれないため。ユーザーが型も先に見たいと言ったときは除く）。GitHub でレビューしてもらう場合は、文書をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。レビュー中に決まった修正は、同じブランチに追加のコミットで載せる。
+4. **承認の後、型と実装をまとめて書く。** 文書の1行が型や関数の1つに対応するように書き、型のファイルの先頭に文書へのパスをコメントで書く。途中で文書と合わないことが分かったら、文書を直して報告で知らせる。
+5. `dotnet build` と `dotnet test`を実行し、`references/checklist.md` で自己点検して、違反を直してから報告する。報告には、文書のステップと実装の関数・型の対応を書く。大きな変更では `dmmf-fs-reviewer` エージェントにレビューさせる。
 
 ## ルール
 

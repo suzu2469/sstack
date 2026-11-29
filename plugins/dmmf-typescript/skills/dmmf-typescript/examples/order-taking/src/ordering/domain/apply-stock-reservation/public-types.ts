@@ -1,3 +1,4 @@
+// 流れは docs/workflows/apply-stock-reservation.md（ワークフローの文書）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { CancelledOrder, ConfirmedOrder, FindOrder, PricedOrder } from "../common/order-lifecycle";
 import type { OrderId, ProductCode } from "../common/simple-types";

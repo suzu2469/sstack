@@ -1,3 +1,4 @@
+// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）。型より先にそちらを読む。
 using Ordering.Domain.Common;
 using SharedKernel;
 

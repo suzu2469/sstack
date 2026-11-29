@@ -1,3 +1,4 @@
+// 流れは docs/workflows/reserve-stock.md（ワークフローの文書）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { ValidationError } from "../../../shared-kernel/validation";
 import type { OrderReference, StockProductCode, StockQuantity } from "../common/simple-types";

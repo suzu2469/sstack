@@ -1,3 +1,4 @@
+// 流れは docs/workflows/reserve-stock.md（ワークフローの文書）。型より先にそちらを読む。
 namespace Inventory.Domain.ReserveStock
 
 open SharedKernel

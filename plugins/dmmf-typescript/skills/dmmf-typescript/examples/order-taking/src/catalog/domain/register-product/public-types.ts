@@ -1,3 +1,4 @@
+// 流れは docs/workflows/register-product.md（ワークフローの文書）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { ValidationError } from "../../../shared-kernel/validation";
 import type { Actor, Product } from "../common/catalog-types";

@@ -1,3 +1,4 @@
+// 流れは docs/workflows/apply-stock-reservation.md（ワークフローの文書）。型より先にそちらを読む。
 using Ordering.Domain.Common;
 using SharedKernel;
 

@@ -1,3 +1,4 @@
+// 流れは docs/workflows/place-order.md（ワークフローの文書）。型より先にそちらを読む。
 namespace Ordering.Domain.PlaceOrder
 
 open Ordering.Domain.Common

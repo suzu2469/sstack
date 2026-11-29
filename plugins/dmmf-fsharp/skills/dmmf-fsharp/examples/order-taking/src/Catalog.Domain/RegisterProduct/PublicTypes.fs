@@ -1,3 +1,4 @@
+// 流れは docs/workflows/register-product.md（ワークフローの文書）。型より先にそちらを読む。
 namespace Catalog.Domain.RegisterProduct
 
 open SharedKernel

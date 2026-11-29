@@ -1,3 +1,4 @@
+// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）。型より先にそちらを読む。
 namespace Ordering.Domain.AcknowledgeOrder
 
 open Ordering.Domain.Common

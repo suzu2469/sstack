@@ -1,25 +1,27 @@
 ---
 name: dmmf-design
 description: >
-  Use to design C# workflow types first. DMMF, no impl.
+  Design a C# workflow doc first, then build it. DMMF.
   This skill should be used when the user wants to design a new domain workflow or use case in C#
-  before implementing it, e.g. "/dmmf-design", "ワークフローを設計して", "型から設計したい",
-  "新しいユースケースのドメインモデルを考えて", "design the types for this workflow".
-  It produces type definitions only (no implementation) and stops for the user's review.
+  before implementing it, e.g. "/dmmf-design", "ワークフローを設計して", "ワークフローの文書を書いて",
+  "型から設計したい", "新しいユースケースのドメインモデルを考えて", "design this workflow".
+  It writes a workflow document in the DMMF style and stops for the user's review; after approval
+  it writes the types and the implementation together and verifies them.
 argument-hint: "[ワークフローの説明 例: 注文をキャンセルする]"
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
-# 型から設計する（/dmmf-design）
+# ワークフローから設計する（/dmmf-design）
 
 対象のワークフロー: $ARGUMENTS
 
-『Domain Modeling Made Functional』の流れに沿って、**型だけ**を設計する。実装は書かない。
+『Domain Modeling Made Functional』の流れに沿って、型より先に**ワークフローの文書**を書き、承認をもらう。
+承認は文書で1回だけ取る。承認の後は、型と実装をまとめて書き、チェックとテストを通してから報告する（型だけを見せて承認を待つことはしない。型は実装と合わせて見ないとレビューしきれないため）。
 
 ## 手順
 
-1. **ルールとお手本を読む。** `dmmf-csharp` スキルを読み込み、そのお手本（`examples/order-taking/src/Ordering.Domain/PlaceOrder/PublicTypes.cs` と `InternalTypes.cs`、`Common/SimpleTypes.cs`）を読む。`dmmf-csharp` スキルの `references/project-structure.md` でプロジェクト構成も確認する。既存のコードベースにドメイン層があれば、その命名・名前空間・共有カーネル（Result 型など）も確認する。
+1. **ルールとお手本を読む。** `dmmf-csharp` スキルを読み込み、`references/workflow-document.md`（文書の書き方）と、お手本の文書（`examples/order-taking/docs/workflows/README.md` と `place-order.md`）、お手本のコード（`src/Ordering.Domain/PlaceOrder/PublicTypes.cs`・`InternalTypes.cs`・`Workflow.cs`、`Common/SimpleTypes.cs`）を読む。`references/project-structure.md` でプロジェクト構成も確認する。既存のコードベースに `docs/workflows/` やドメイン層があれば、その命名・名前空間・共有カーネル（Result 型など）も確認する。
 
 2. **ワークフローにすべきかを判断する。** `dmmf-csharp` スキルのルール11と `references/workflow-or-not.md` に従う。コマンドなら原則ワークフローとして続ける（ルールが少なければ小さなワークフローでよい）。クエリでも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローとして続ける（出力はイベントではなく読み取りの結果）。「見てよいものを絞り込んで返すだけ」のクエリなら、ワークフローにせず、ポリシーを通す薄いクエリとして作ることを提案して止まる。別のコンテキストの情報が必要なら、`dmmf-csharp` スキルの `references/cross-context.md` に従って、必要なものを依存として宣言する。
 
@@ -33,23 +35,29 @@ metadata:
    - 他のコンテキストの状態も変える必要があるか。ある場合、同時でないと困るのか、少し遅れて整合すればよいのか（ルール15）
    - 各項目の制約（文字数、範囲、形式、必須かどうか）
    - 「AまたはB」になる選択肢と、「少なくとも一方は必須」のような業務ルール
-   ユーザーが不在なら、最も自然な解釈で進め、仮定を設計メモに書く。
+   ユーザーが不在なら、最も自然な解釈で進め、仮定を文書の「決めたこと・未決事項」に書く。
 
-4. **型を書く。** お手本と同じ構成で、そのコンテキストの Domain プロジェクト（`X.Domain/<ワークフロー名>/`）に次を作る。コンテキストがまだなければ、`X.Contracts`、`X.Domain`、`X.Infrastructure` の3つを作る。
-   - `PublicTypes.cs`：未検証の入力（`Unvalidated*`、ここだけプリミティブ可）、出力イベントの union、エラーの union、ワークフロー本体の delegate、依存の delegate。コマンドなら、保存の依存（状態と他に知らせるイベントをまとめて保存する delegate。例：`public delegate Task SavePlacedOrder(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events);`）も依存に含める。ワークフローは読み込み → 判断 → 保存までを行う
-   - `InternalTypes.cs`：途中の状態の型（`internal`）と、各ステップの delegate（例：`internal delegate Result<PricedOrder, PricingError> PriceOrder(GetProductPrice getProductPrice, ValidatedOrder order);`）
-   - 新しい制約付きの単純型が必要なら共有カーネルに追加する。`Create` の本体は `=> throw new NotImplementedException();` でよい（実装フェーズで置き換える）
-   - ステップの関数本体やワークフローの実装は**書かない**
+4. **ワークフローの文書を書く。** `references/workflow-document.md` の書き方で `docs/workflows/<ワークフロー名>.md` を書き、`docs/workflows/README.md`（一覧とイベントのつながり）に1行足す。読み込み → 判断 → 保存の順に並べ、保存の後に外の世界へ何かをする（メール送信など）なら、イベントで動く別のワークフローの文書に分ける（ルール7）。型名は括弧の中に添えるだけにし、コードは書かない。
 
-5. **ビルドが通るか確認する。** `dotnet build` が使えれば実行し、型の誤りを直す。
-
-6. **設計メモを提示して止まる。** 次の形で短くまとめ、ユーザーの確認を待つ。承認されるまで実装に進まない。
-   - 状態の流れ（例：`UnvalidatedOrder → ValidatedOrder → PricedOrder`）
-   - ワークフローのシグネチャ（入力 → 出力イベント / エラー）
-   - 依存（I/O）の一覧（読み込み・保存・外部サービス）。別のコンテキストへの依存は、どの公開 API に腐敗防止層でつなぐ想定かも書く
-   - 他のコンテキストに伝えるイベントと、受け取るイベント。待っている間の状態をどの型で表すか（ルール15）
-   - 型で表現した業務ルール（どの union や制約型で表したか）
+5. **文書を見せて止まる。** 次の形で短くまとめ、承認を待つ。承認されるまで型も実装も書かない。
+   - 流れ（ステップの順番と、各ステップで失敗したらどう終わるか）
+   - 保存するもの（何をまとめて保存するか）と、出すイベント・その後に動くワークフロー
+   - 他のコンテキストへの依存と、どの公開契約につなぐか
    - 新しく出てきた用語（`docs/glossary.md` への追記案）
-   - 仮定したこと・確認したいこと
+   - 仮定したこと・決めてほしいこと
+   GitHub でレビューしてもらう場合は、文書をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。
 
-承認後に実装を頼まれたら、`dmmf-csharp` スキルのルールに従って `Workflow.cs` 相当を実装し、`NotImplementedException` をすべて置き換える。あわせて、`dmmf-csharp` スキルの `references/composition-root.md` に従って、コンテキストの Infrastructure 層に `Add<ワークフロー名>Workflow()` とインフラの実装（仮実装でもよい）を用意し、`<Context>Module` の `Add<Context>()` から呼んでエンドポイントを足す。
+6. **承認の後、型と実装をまとめて書く。** `dmmf-csharp` スキルのルールに従い、文書の1行が型や関数の1つに対応するように書く。
+   - 型: そのコンテキストの Domain プロジェクト（`X.Domain/<ワークフロー名>/`）に `PublicTypes.cs`（入力の record・イベントとエラーの union・ワークフロー本体と依存の delegate）、`InternalTypes.cs`（途中の状態の型）、実装の静的クラスを作る。コンテキストがまだなければ `X.Contracts`・`X.Domain`・`X.Infrastructure` を作る。
+   - 型のファイルの先頭に、文書へのパスをコメントで書く（`// 流れは docs/workflows/<ワークフロー名>.md`）。
+   - 実装: 文書のステップと同じ名前・同じ順番のメソッドにし、ワークフロー本体は読み込み → 判断 → 保存の順に書く（ルール7）。
+   - Infrastructure: 依存の delegate に合うメソッドの実装（仮実装でもよい）、DTO の変換、`references/composition-root.md` に従った `Add<ワークフロー名>Workflow()` の登録、エンドポイントやイベントのハンドラー。
+   - テスト: ワークフローの単体テスト（コンテナを使わず、依存はラムダで渡す）。成功、文書に書いた失敗ごとの結果、失敗したら何も保存しないこと。
+   書いている途中で文書と合わないことが分かったら、勝手にコードだけを変えず、文書を直して報告で知らせる（流れが大きく変わるなら、ここで止めて確認する）。
+
+7. **確かめて報告する。** `dotnet build` と `dotnet test`（使えない環境なら、そう報告する）を実行し、`references/checklist.md` で自己点検して、違反を直す。大きな変更では `dmmf-reviewer` エージェントにレビューさせる。報告には次を書く。
+   - 文書のステップと、実装の関数・型の対応（ファイルのパス付き）
+   - 文書から変えた点と、その理由
+   - テストの結果（実行できなかったものは、そう書く）
+
+ユーザーが「型も先に見たい」と言ったときだけ、手順6で型を書いた時点で止めて見せる。

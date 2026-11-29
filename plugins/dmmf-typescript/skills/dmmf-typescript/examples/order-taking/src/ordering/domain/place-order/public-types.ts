@@ -1,3 +1,4 @@
+// 流れは docs/workflows/place-order.md（ワークフローの文書）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { Address } from "../common/compound-types";
 import type { PendingStockOrder, PricedOrder } from "../common/order-lifecycle";
