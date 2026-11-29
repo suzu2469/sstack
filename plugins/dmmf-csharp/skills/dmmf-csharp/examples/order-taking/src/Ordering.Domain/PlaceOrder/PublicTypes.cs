@@ -30,9 +30,9 @@ public sealed record OrderPlaced(PricedOrder Order);
 
 public sealed record BillableOrderPlaced(OrderId OrderId, Address BillingAddress, BillingAmount AmountToBill);
 
-public sealed record OrderAcknowledgmentSent(OrderId OrderId, EmailAddress EmailAddress);
-
-public union PlaceOrderEvent(OrderPlaced, BillableOrderPlaced, OrderAcknowledgmentSent);
+// 確認メールは、OrderPlaced を受けて動く別のワークフロー（AcknowledgeOrder）が送る。
+// 外の世界への副作用で区切ってワークフローを分ける（本の「長く続くワークフロー」の考え方）。
+public union PlaceOrderEvent(OrderPlaced, BillableOrderPlaced);
 
 // ---- エラー ----
 
@@ -41,7 +41,7 @@ public sealed record PricingError(string Message);
 public union PlaceOrderError(ValidationError, PricingError);
 
 // ---- ワークフロー本体の型 ----
-// 読み込み → 判断 → 保存 → 確認メールの送信までをワークフローが行う（ルール7）。I/O はすべて下の依存の delegate を通す。
+// 読み込み → 判断 → 保存までをワークフローが行う（ルール7）。I/O はすべて下の依存の delegate を通す。
 // ドメインのエラーは Result で返す。Task が例外で終わるのはインフラの障害（保存の失敗など）だけ（ルール6）。
 
 public delegate Task<Result<IReadOnlyList<PlaceOrderEvent>, PlaceOrderError>> PlaceOrderWorkflow(
@@ -60,18 +60,6 @@ public union AddressValidationError(AddressInvalidFormat, AddressNotFound);
 public delegate Task<Result<CheckedAddress, AddressValidationError>> CheckAddressExists(UnvalidatedAddress address);
 
 public delegate Price GetProductPrice(ProductCode productCode);
-
-public sealed record HtmlString(string Value);
-
-public sealed record OrderAcknowledgment(EmailAddress EmailAddress, HtmlString Letter);
-
-public delegate HtmlString CreateOrderAcknowledgmentLetter(PricedOrder order);
-
-public sealed record Sent;
-public sealed record NotSent;
-public union SendResult(Sent, NotSent);
-
-public delegate Task<SendResult> SendOrderAcknowledgment(OrderAcknowledgment acknowledgment);
 
 /// <summary>
 /// 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。

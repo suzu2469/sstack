@@ -13,6 +13,7 @@ internal sealed class OrderingSession(OrderingDatabase database) : IInbox
     private readonly Dictionary<string, OrderState> orders = [];
     private readonly List<OutboxMessage> outbox = [];
     private readonly HashSet<Guid> processed = [];
+    private readonly HashSet<string> acknowledged = [];
 
     /// <summary>まだ反映していない変更も含めて、注文を読む</summary>
     public OrderState? FindOrder(string orderId)
@@ -30,12 +31,17 @@ internal sealed class OrderingSession(OrderingDatabase database) : IInbox
 
     public void MarkProcessed(Guid messageId) => processed.Add(messageId);
 
+    public bool IsAcknowledged(string orderId) => acknowledged.Contains(orderId) || database.IsAcknowledged(orderId);
+
+    public void MarkAcknowledged(string orderId) => acknowledged.Add(orderId);
+
     public Task SaveChangesAsync()
     {
-        database.Commit(orders.Values.ToList(), outbox.ToList(), processed.ToList());
+        database.Commit(orders.Values.ToList(), outbox.ToList(), processed.ToList(), acknowledged.ToList());
         orders.Clear();
         outbox.Clear();
         processed.Clear();
+        acknowledged.Clear();
         return Task.CompletedTask;
     }
 }

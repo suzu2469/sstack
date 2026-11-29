@@ -117,6 +117,27 @@ public sealed class CrossContextFlowTests : IDisposable
         Assert.Equal(99m, Stock.AvailableOf("W1234"));
     }
 
+    [Fact]
+    public async Task 確認メールはコミットの後にOrderPlacedを受けて1回だけ送られる()
+    {
+        await PlaceOrderAsync("ORDER-6", "W1234", 1m);
+        Assert.False(Orders.IsAcknowledged("ORDER-6")); // 注文の受付ではまだ送らない
+        var orderPlaced = Orders.GetPending().First(m => m.Payload is Ordering.Contracts.OrderPlacedDto);
+
+        await DispatchAllAsync();
+        Assert.True(Orders.IsAcknowledged("ORDER-6"));
+
+        // 同じ OrderPlaced がもう一度届いても、送ったかどうかの記録を見て2回目は送らない
+        //（送っていれば、送ったことを知らせる OrderAcknowledgmentSentDto がアウトボックスに増える）
+        using (var scope = provider.CreateScope())
+        {
+            foreach (var handler in scope.ServiceProvider.GetServices<IMessageHandler>().Where(h => h.CanHandle(orderPlaced.Payload)))
+                await handler.HandleAsync(orderPlaced);
+        }
+
+        Assert.DoesNotContain(Orders.GetPending(), m => m.Payload is Ordering.Contracts.OrderAcknowledgmentSentDto);
+    }
+
     // ハンドラーは成功したが、その後で配信が失敗した場合（配信済みの記録の前に落ちた）を再現する
     private static async Task FailAfter(Task handling)
     {

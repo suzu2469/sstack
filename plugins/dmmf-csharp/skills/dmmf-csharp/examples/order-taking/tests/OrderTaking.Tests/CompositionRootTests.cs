@@ -40,6 +40,7 @@ public class CompositionRootTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<Catalog.Contracts.ICatalogQueries>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ApplyStockReservationWorkflow>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ReserveStockWorkflow>());
-        Assert.Equal(3, scope.ServiceProvider.GetServices<IMessageHandler>().Count());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Ordering.Domain.AcknowledgeOrder.AcknowledgeOrderWorkflow>());
+        Assert.Equal(4, scope.ServiceProvider.GetServices<IMessageHandler>().Count());
     }
 }

@@ -47,3 +47,8 @@ public union OrderState(PendingStockOrder, ConfirmedOrder, CancelledOrder)
         null => throw new System.Diagnostics.UnreachableException(),
     };
 }
+
+// ---- 依存: 注文を読み込む（ApplyStockReservation と AcknowledgeOrder の2つで使うので Common に置く。ルール13） ----
+
+/// <summary>注文の今の状態を読み込む。見つからなければ null</summary>
+public delegate Task<OrderState?> FindOrder(OrderId orderId);

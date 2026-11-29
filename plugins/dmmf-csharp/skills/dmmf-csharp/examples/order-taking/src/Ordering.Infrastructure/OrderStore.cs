@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Ordering.Contracts;
+using Ordering.Domain.AcknowledgeOrder;
 using Ordering.Domain.ApplyStockReservation;
 using Ordering.Domain.Common;
 using Ordering.Domain.PlaceOrder;
@@ -30,6 +31,17 @@ internal sealed class OrderStore(OrderingSession session)
     {
         session.SaveOrder(order);
         session.AddToOutbox(ToContract(applied));
+        return session.SaveChangesAsync();
+    }
+
+    // WasAcknowledged に合うメソッド
+    public Task<bool> WasAcknowledgedAsync(OrderId orderId) => Task.FromResult(session.IsAcknowledged(orderId.Value));
+
+    // SaveAcknowledgment に合うメソッド: 送った記録と公開イベントのアウトボックスへの記録を、1つのトランザクションで行う
+    public Task SaveAcknowledgmentAsync(OrderAcknowledgmentSent acknowledgment)
+    {
+        session.MarkAcknowledged(acknowledgment.OrderId.Value);
+        session.AddToOutbox(new OrderAcknowledgmentSentDto(acknowledgment.OrderId.Value, acknowledgment.EmailAddress.Value));
         return session.SaveChangesAsync();
     }
 

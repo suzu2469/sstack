@@ -5,16 +5,15 @@ using SharedKernel;
 namespace Ordering.Domain.PlaceOrder;
 
 // ルール5: ワークフローは小さな関数のパイプライン
-// Validate → Price → CreateEvents → Save → Acknowledge（読み込み → 判断 → 保存 → 確認メール）
+// Validate → Price → CreateEvents → Save（読み込み → 判断 → 保存）
 // 保存まで終えてから値を返すので、呼び出し側が保存を忘れることはない（ルール7）。
+// 確認メールはここでは送らない。保存（コミット）の後に、OrderPlaced を受けた AcknowledgeOrder が送る。
 public static class Workflow
 {
     public static PlaceOrderWorkflow Create(
         CheckProductCodeExists checkProductCodeExists,
         CheckAddressExists checkAddressExists,
         GetProductPrice getProductPrice,
-        CreateOrderAcknowledgmentLetter createAcknowledgmentLetter,
-        SendOrderAcknowledgment sendAcknowledgment,
         SavePlacedOrder savePlacedOrder) =>
         async unvalidatedOrder =>
         {
@@ -29,11 +28,7 @@ public static class Workflow
                 // 業務ルール: 受け付けた注文は、在庫の引き当てを待つ状態から始まる（ルール15）
                 var events = CreateEvents(order);
                 await savePlacedOrder(new PendingStockOrder(order), events);
-
-                // 確認メールはトランザクションに入れられない外部への副作用なので、保存が成功してから送る。
-                // 送れたかどうかは呼び出し元に返すだけで、他のコンテキストには知らせない（アウトボックスに記録しない）
-                var acknowledgment = await AcknowledgeOrder(createAcknowledgmentLetter, sendAcknowledgment, order);
-                return WithAcknowledgment(events, acknowledgment);
+                return events;
             });
         };
 
@@ -130,26 +125,7 @@ public static class Workflow
         new($"{error.FieldName}: {error.Message}");
 
     // ---------------------------------------------------------------
-    // ステップ3: 確認メールの送信（I/O は依存として渡された関数経由）
-    // ---------------------------------------------------------------
-
-    private static async Task<OrderAcknowledgmentSent?> AcknowledgeOrder(
-        CreateOrderAcknowledgmentLetter createLetter,
-        SendOrderAcknowledgment sendAcknowledgment,
-        PricedOrder order)
-    {
-        var acknowledgment = new OrderAcknowledgment(order.CustomerInfo.EmailAddress, createLetter(order));
-        var result = await sendAcknowledgment(acknowledgment);
-        return result switch
-        {
-            Sent => new OrderAcknowledgmentSent(order.OrderId, order.CustomerInfo.EmailAddress),
-            NotSent => null, // 送信失敗は注文全体の失敗にはしない
-            null => throw new UnreachableException(),
-        };
-    }
-
-    // ---------------------------------------------------------------
-    // ステップ4: イベントの作成（純粋関数）
+    // ステップ3: イベントの作成（純粋関数）
     // ---------------------------------------------------------------
 
     /// <summary>保存と一緒に記録する（他のコンテキストに知らせる）イベントを作る</summary>
@@ -161,16 +137,5 @@ public static class Workflow
             events.Add(new BillableOrderPlaced(order.OrderId, order.BillingAddress, order.AmountToBill));
 
         return events;
-    }
-
-    private static IReadOnlyList<PlaceOrderEvent> WithAcknowledgment(
-        IReadOnlyList<PlaceOrderEvent> events, OrderAcknowledgmentSent? acknowledgment)
-    {
-        var all = new List<PlaceOrderEvent>(events);
-
-        if (acknowledgment is not null)
-            all.Add(acknowledgment);
-
-        return all;
     }
 }

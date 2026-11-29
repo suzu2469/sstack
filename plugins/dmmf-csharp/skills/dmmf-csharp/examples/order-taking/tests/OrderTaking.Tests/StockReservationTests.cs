@@ -83,8 +83,6 @@ public class StockReservationTests
             checkAddressExists: address => Task.FromResult<Result<CheckedAddress, AddressValidationError>>(
                 new Ok<CheckedAddress>(new CheckedAddress(address.AddressLine1, address.AddressLine2, address.City, address.ZipCode))),
             getProductPrice: _ => Price.Create("Price", 10m).ValueOrThrow(),
-            createAcknowledgmentLetter: _ => new HtmlString(""),
-            sendAcknowledgment: _ => Task.FromResult<SendResult>(new Sent()),
             savePlacedOrder: (_, _) => Task.CompletedTask);
         var address = new UnvalidatedAddress("千代田1-1", null, "千代田区", "100-0001");
         var order = new UnvalidatedOrder("ORDER-1", new UnvalidatedCustomerInfo("太郎", "山田", "taro@example.com"),

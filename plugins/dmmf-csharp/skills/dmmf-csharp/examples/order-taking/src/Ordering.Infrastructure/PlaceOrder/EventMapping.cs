@@ -20,8 +20,6 @@ internal static class EventMapping
                 .ToList())),
         BillableOrderPlaced e => new OrderingEventDto("BillableOrderPlaced",
             new BillableOrderPlacedDto(e.OrderId.Value, e.AmountToBill.Value)),
-        OrderAcknowledgmentSent e => new OrderingEventDto("OrderAcknowledgmentSent",
-            new OrderAcknowledgmentSentDto(e.OrderId.Value, e.EmailAddress.Value)),
         null => throw new UnreachableException(),
     };
 

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Ordering.Domain.ApplyStockReservation;
 using Ordering.Domain.PlaceOrder;
+using Ordering.Infrastructure.AcknowledgeOrder;
 using Ordering.Infrastructure.ApplyStockReservation;
 using Ordering.Infrastructure.PlaceOrder;
 using SharedKernel;
@@ -28,6 +29,7 @@ public static class OrderingModule
 
         // ワークフローごとの登録
         services.AddPlaceOrderWorkflow();
+        services.AddAcknowledgeOrderWorkflow();   // 確認メール（OrderPlaced を受けて、コミットの後に動く）
         services.AddScoped<ApplyStockReservationWorkflow>(sp =>
         {
             var orders = sp.GetRequiredService<OrderStore>();

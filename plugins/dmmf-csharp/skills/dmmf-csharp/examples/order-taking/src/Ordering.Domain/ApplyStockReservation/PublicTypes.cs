@@ -40,9 +40,6 @@ public union ApplyStockReservationError(OrderNotFound, OrderAlreadyResolved);
 
 // ---- 依存（I/O） ----
 
-/// <summary>注文の今の状態を読み込む。見つからなければ null</summary>
-public delegate Task<OrderState?> FindOrder(OrderId orderId);
-
 /// <summary>
 /// 確定・取り消しした注文と、他のコンテキストに知らせるイベントを、まとめて保存する。
 /// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する）。

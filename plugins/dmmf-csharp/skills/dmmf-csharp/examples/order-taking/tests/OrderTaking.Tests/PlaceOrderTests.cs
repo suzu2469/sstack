@@ -14,7 +14,6 @@ public class PlaceOrderTests
         bool productExists = true,
         decimal unitPrice = 10m,
         List<Saved>? saved = null,
-        List<string>? sent = null,
         SavePlacedOrder? savePlacedOrder = null) =>
         Workflow.Create(
             checkProductCodeExists: _ => productExists,
@@ -22,12 +21,6 @@ public class PlaceOrderTests
                 new Ok<CheckedAddress>(new CheckedAddress(
                     address.AddressLine1, address.AddressLine2, address.City, address.ZipCode))),
             getProductPrice: _ => Price.Create("Price", unitPrice).ValueOrThrow(),
-            createAcknowledgmentLetter: _ => new HtmlString("<p>ありがとうございます</p>"),
-            sendAcknowledgment: acknowledgment =>
-            {
-                sent?.Add(acknowledgment.EmailAddress.Value);
-                return Task.FromResult<SendResult>(new Sent());
-            },
             savePlacedOrder: savePlacedOrder ?? ((order, events) =>
             {
                 saved?.Add(new Saved(order, events));
@@ -45,15 +38,14 @@ public class PlaceOrderTests
             Lines: [new UnvalidatedOrderLine("LINE-1", productCode, quantity)]);
 
     [Fact]
-    public async Task 正しい注文ならイベントが3つ発行される()
+    public async Task 正しい注文ならイベントが2つ発行される_確認メールは別のワークフローが送る()
     {
         var result = await CreateWorkflow()(CreateOrder());
 
         var events = Assert.IsType<Ok<IReadOnlyList<PlaceOrderEvent>>>(result.Value).Value;
-        Assert.Equal(3, events.Count);
+        Assert.Equal(2, events.Count);
         Assert.Contains(events, e => e is OrderPlaced);
         Assert.Contains(events, e => e is BillableOrderPlaced);
-        Assert.Contains(events, e => e is OrderAcknowledgmentSent);
     }
 
     [Fact]
@@ -114,32 +106,25 @@ public class PlaceOrderTests
 
         Assert.IsType<Ok<IReadOnlyList<PlaceOrderEvent>>>(result.Value);
         var single = Assert.Single(saved);
-        // 確認メールの送信は保存の後なので、保存するイベントには含まれない
         Assert.Equal(2, single.Events.Count);
-        Assert.DoesNotContain(single.Events, e => e is OrderAcknowledgmentSent);
     }
 
     [Fact]
-    public async Task 検証エラーなら何も保存せず_確認メールも送らない()
+    public async Task 検証エラーなら何も保存しない()
     {
         var saved = new List<Saved>();
-        var sent = new List<string>();
 
-        await CreateWorkflow(saved: saved, sent: sent)(CreateOrder(email: "not-an-email"));
+        await CreateWorkflow(saved: saved)(CreateOrder(email: "not-an-email"));
 
         Assert.Empty(saved);
-        Assert.Empty(sent);
     }
 
     [Fact]
-    public async Task 保存に失敗したら確認メールを送らない()
+    public async Task 保存に失敗したらインフラの障害として例外で伝わる()
     {
-        var sent = new List<string>();
         var workflow = CreateWorkflow(
-            sent: sent,
             savePlacedOrder: (_, _) => Task.FromException(new InvalidOperationException("DB に接続できません")));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => workflow(CreateOrder()));
-        Assert.Empty(sent);
     }
 }

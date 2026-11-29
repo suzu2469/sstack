@@ -29,7 +29,9 @@ POST /orders（リクエストのスコープ）
                     │ 注文を保存（PendingStockOrder）     │
                     │ OrderPlaced をアウトボックスへ       │
                     └─────────────────────────────┘
-    確認メールを送る（保存の後）
+  ── OrderPlaced（自分のコンテキストにも届く）──▶ AcknowledgeOrder（ワークフロー。ReceiveOnceAsync で包まない）
+                                                   注文を読む → 送ったか確かめる → 確認メールを送る →
+                                                   saveAcknowledgment（送った記録・OrderAcknowledgmentSent を SaveChanges）
                          ── OrderPlaced ──▶     OrderPlacedHandler（メッセージのスコープ）
                                                   処理済みなら何もしない（ReceiveOnceAsync）
                                                   ReserveStock（ワークフロー）
@@ -54,7 +56,7 @@ StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ─
 ### 決まりごと
 
 1. **ワークフローが保存まで行う（ルール7）。** 読み込み・判断・保存の順番はワークフローが決め、I/O はすべて依存の delegate を通す。保存の依存は「状態と、他に知らせるイベントをまとめて保存する」delegate（`SavePlacedOrder`、`SaveResolvedOrder`、`SaveStockReservation`）にする。Infrastructure は「どう保存するか」（`DbContext` への追加、アウトボックスへの記録、契約の DTO への変換、`SaveChangesAsync`）だけを実装する（`OrderStore`、`StockStore`）。
-2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`OutboxRelay`）が配信する。メール送信のようにトランザクションに入れられない副作用は、保存の後に行う。
+2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`OutboxRelay`）が配信する。トランザクションの後に行いたいこと（メール送信など）は、同じワークフローで続けて呼ばず、イベントで動く別のワークフローにする（下の「コミットの後に行いたいこと」）。
 3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。ハンドラーは `Inbox.ReceiveOnceAsync`（`Messaging/Inbox.cs`）で処理済みのメッセージ ID を確かめて記録し、その中でワークフローを呼ぶ。
 4. **処理済みの記録とワークフローの保存を、同じ `SaveChanges` に入れる。** `OutboxRelay` はメッセージごとに DI のスコープを作るので、ハンドラーとワークフローの依存は同じ Scoped の `DbContext`（お手本では `OrderingSession`）を使う。ハンドラーが記録した処理済みのメッセージ ID は、ワークフローの保存の `SaveChangesAsync` で一緒に反映される。ワークフローが保存しなかったとき（ドメインのエラー）は、`ReceiveOnceAsync` の最後に処理済みの記録だけを反映する。
 5. **ハンドラーに業務の判断を書かない。** ハンドラーがするのは、腐敗防止層での変換・重複の除外・ワークフローの呼び出しだけ。ワークフローが返したドメインのエラー（`OrderAlreadyResolved` など）は、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。例外（インフラの障害）だけが何も反映されずに終わり、もう一度配信される。
@@ -67,7 +69,7 @@ StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ─
 // Ordering.Domain/PlaceOrder/Workflow.cs — ワークフローが保存まで行う
 var events = CreateEvents(order);
 await savePlacedOrder(new PendingStockOrder(order), events);
-var acknowledgment = await AcknowledgeOrder(createAcknowledgmentLetter, sendAcknowledgment, order);   // 保存が成功してから送る
+return events;   // 確認メールはここでは送らない
 
 // Ordering.Infrastructure/OrderStore.cs — 「どう保存するか」だけを実装する（SavePlacedOrder に合うメソッド）
 public Task SavePlacedAsync(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events)
@@ -88,6 +90,16 @@ protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) 
         if (result is Err<ValidationError> err) logger.LogWarning(...);   // ドメインのエラーは処理済みにして記録だけ
     });
 ```
+
+### コミットの後に行いたいこと（メール送信など）
+
+保存の後に外の世界へ何かをしたい（確認メールを送る、外部サービスに通知する）ときは、同じワークフローの中で続けて呼ばず、ワークフローを分ける。
+
+- 保存するワークフローは、状態と一緒にイベント（`OrderPlaced`）をアウトボックスに記録して終わる。
+- コミットの後、`OutboxRelay` がそのイベントを別の小さなワークフロー（`AcknowledgeOrder`）に届ける。受け取る側は自分のコンテキストでもよい。
+- 同じワークフローで保存の後に続けて呼ぶと、保存の依存の `SaveChanges` がまだ呼ばれていない構成ではコミットの前に実行されてしまう。コミット直後に落ちれば実行されず、失敗しても送り直されない。
+- 外部への副作用を含むワークフローのハンドラーは `Inbox.ReceiveOnceAsync` で包まない（`OrderPlacedAcknowledgmentHandler`）。2回目の実行は、業務の記録（この注文に確認メールを送ったか）で防ぐ。送信と記録の間で落ちれば2回送られうるので、必要なら送信サービスの冪等キー（注文 ID など）を使う。
+- 本の「長く続くワークフローは、外の世界を待つところで分け、イベントでつなぐ」に当たる。本の PlaceOrder は確認メールの送信まで含むが、注文を保存しない例なので、この問題は扱っていない。
 
 ### 本番に持っていくとき
 
@@ -151,9 +163,10 @@ DB やサービスが分かれていて、1つのトランザクションにで�
 
 ## テスト
 
-- ワークフローの依存は delegate なので、単体テストでは読み込みにメモリ上の値を返し、保存の依存は渡された内容をリストに記録して確かめる（`StockReservationTests.cs`、`PlaceOrderTests.cs`）。「エラーなら何も保存しない」「保存に失敗したら確認メールを送らない」も確かめる。
+- ワークフローの依存は delegate なので、単体テストでは読み込みにメモリ上の値を返し、保存の依存は渡された内容をリストに記録して確かめる（`StockReservationTests.cs`、`PlaceOrderTests.cs`）。「エラーなら何も保存しない」「すでに送ってあれば送らない」も確かめる（`AcknowledgeOrderTests.cs`）。
 - 流れ全体は、実際の DI の登録を使い、アウトボックスの配信だけをテストから手で進めて確かめる（`CrossContextFlowTests.cs`）。
   - 引き当て待ち → 確定
   - 在庫不足 → 取り消し（在庫は減らない）
   - 同じイベントを2回配信しても、在庫は1回しか減らない
   - 配信済みにする前に落ちてもう一度配信されても、在庫は1回しか減らない
+  - 確認メールはコミットの後に1回だけ送られ、OrderPlaced がもう一度届いても2回目は送られない

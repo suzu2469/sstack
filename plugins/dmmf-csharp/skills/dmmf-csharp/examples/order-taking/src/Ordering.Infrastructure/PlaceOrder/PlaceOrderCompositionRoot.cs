@@ -15,7 +15,6 @@ internal static class PlaceOrderCompositionRoot
         //    （CatalogAdapter が使う ICatalogQueries は、カタログ側の AddCatalog() で登録される）
         services.AddScoped<CatalogAdapter>();
         services.AddScoped<AddressValidationClient>();
-        services.AddScoped<EmailSender>();
 
         // 2. それらを解決して、ワークフローの delegate を組み立てて登録する
         //    ライフタイムは依存の中で最も短いもの（Scoped）に合わせる
@@ -24,15 +23,12 @@ internal static class PlaceOrderCompositionRoot
         {
             var catalog = sp.GetRequiredService<CatalogAdapter>();
             var addresses = sp.GetRequiredService<AddressValidationClient>();
-            var email = sp.GetRequiredService<EmailSender>();
             var orders = sp.GetRequiredService<OrderStore>();
 
             return Workflow.Create(
                 checkProductCodeExists: catalog.Exists,
                 checkAddressExists: addresses.CheckAsync,
                 getProductPrice: catalog.GetPrice,
-                createAcknowledgmentLetter: AcknowledgmentLetter.Create,
-                sendAcknowledgment: email.SendAsync,
                 savePlacedOrder: orders.SavePlacedAsync);
         });
 

@@ -16,7 +16,6 @@ internal static class PlaceOrderCompositionRoot
         //    （DbContext、HttpClient、ILogger などはコンストラクタ注入でよい）
         services.AddScoped<CatalogAdapter>();
         services.AddScoped<AddressValidationClient>();
-        services.AddScoped<EmailSender>();
         //    （保存の依存の実装 OrderStore は、コンテキストの AddOrdering() で登録する）
 
         // 2. それらを解決して、ワークフローの delegate を組み立てて登録する
@@ -24,15 +23,12 @@ internal static class PlaceOrderCompositionRoot
         {
             var catalog = sp.GetRequiredService<CatalogAdapter>();
             var addresses = sp.GetRequiredService<AddressValidationClient>();
-            var email = sp.GetRequiredService<EmailSender>();
             var orders = sp.GetRequiredService<OrderStore>();
 
             return Workflow.Create(
                 checkProductCodeExists: catalog.Exists,
                 checkAddressExists: addresses.CheckAsync,
                 getProductPrice: catalog.GetPrice,
-                createAcknowledgmentLetter: AcknowledgmentLetter.Create,
-                sendAcknowledgment: email.SendAsync,
                 savePlacedOrder: orders.SavePlacedAsync);   // 保存も依存。ワークフローの中で呼ばれる
         });
 
@@ -51,6 +47,7 @@ public static class OrderingModule
         services.AddScoped<OrderingSession>();   // 本番では DbContext（Scoped）
         services.AddScoped<OrderStore>();        // ワークフローの保存・読み込みの依存の実装
         services.AddPlaceOrderWorkflow();
+        services.AddAcknowledgeOrderWorkflow();  // 確認メール（OrderPlaced を受けて動く別のワークフロー）
         return services;
     }
 
