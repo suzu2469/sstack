@@ -6,25 +6,29 @@
 // 検査（このフォルダーで実行する）:
 //   quint typecheck event-flow.qnt
 //   quint test event-flow.qnt
-//   quint run event-flow.qnt --max-steps=12 --max-samples=10000
+//   quint run event-flow.qnt --max-steps=20 --max-samples=10000
 //
 // 仕様に書いたこと / 書かなかったこと:
-// - 各コンテキストの DB（状態・アウトボックス・処理済みのメッセージ）を1つの var にし、1回のトランザクションを
-//   その var への1回の書き込みで表す（ルール15）。1つの遷移で書き込む DB は1つだけ。
+// - 各コンテキストの DB（状態・アウトボックスと配信済みの印・処理済みのメッセージ）を1つの var にし、1回の
+//   トランザクションを、その var への1回の書き込みで表す（ルール15）。1つの遷移で書き込む DB は1つだけ。
 // - メッセージ ID は、送る側のアウトボックスでの番号で表す。
-// - アウトボックスの配信は少なくとも1回: どのメッセージも、いつでも、何度でも届きうる（同じメッセージがもう一度届く
-//   場合を含む）。届かないまま終わる実行もあるが、守る性質は「起きてはいけないこと」だけなので、それでよい。
+// - アウトボックスの配信は、配信済みでないメッセージを1件選び、受け取るハンドラーすべてに渡す。すべてのハンドラーが
+//   処理し終え、どのハンドラーも「あとで送り直す」と答えなければ、配信済みにする。そうでなければ配信済みにせず、
+//   次の配信でもう一度届ける。送り直しを待つメッセージがあっても、ほかのメッセージは配信する。
+// - 配信は途中で落ちうる（ハンドラーとハンドラーの間、配信済みにする前）。落ちたメッセージは配信済みにならないので、
+//   また届く。こうして同じメッセージが2回以上届く（少なくとも1回の配信）。届かないまま終わる実行もあるが、
+//   守る性質は「起きてはいけないこと」だけなので、それでよい。
 // - 在庫を引き当てる・在庫の引き当て結果を反映するハンドラーは、ワークフローの保存と処理済みの記録を1つの
 //   トランザクションで書き、処理済みのメッセージは捨てる。ワークフローがエラーを返しても処理済みにする。
 // - 確認メールのハンドラーはトランザクションで包まず、処理済みの記録も使わない。送信と記録を別の遷移にし、
-//   その間で落ちる遷移（crashBetweenSendAndRecord）も書いた。落ちたメッセージは配信済みにならないので、また届く。
-// - 請求（BillableOrderPlaced を受け取る側）と、OrderConfirmed / OrderCancelled / OrderAcknowledgmentSent を受け取る
-//   他のコンテキストは書かない（このお手本にはない）。
-// - 前提: 配信は1件ずつ順に行う（実装の outbox-relay と同じ）。確認メールを送ってから記録するまでの間に、次の
-//   メッセージは届かない。
+//   その間で落ちる遷移（crashBetweenSendAndRecord）も書いた。送信サービスが受け付けなかったら（NotSent）、
+//   何も記録せず「あとで送り直す」と答える（回数の上限は書かない。このお手本では決めていない）。
+// - 受け取る側のない BillableOrderPlaced、OrderConfirmed、OrderCancelled、OrderAcknowledgmentSent の配信は書かない
+//   （請求と他のコンテキストは、このお手本にはない）。
+// - 前提: 配信は1件ずつ順に行う（実装の outbox-relay と同じ）。
 // - 前提: 注文 ID は注文ごとに新しい（place-order.qnt と同じ。step の条件）。
-// - 前提: 送信サービスが受け付けなかった（NotSent）後に、同じ OrderPlaced がもう一度届けば、送り直す（実装の配信では、
-//   NotSent で終わったメッセージは配信済みになり、障害がなければもう一度は届かない）。
+// - 前提: 確認メールのハンドラーが注文を見つけられない（OrderNotFound）ときは、記録だけ残して終える（送り直さない）。
+//   OrderPlaced と注文は同じトランザクションで保存するので、この仕様では起きない。
 module eventFlow {
 
   import placeOrder as PO from "./place-order"
@@ -50,6 +54,8 @@ module eventFlow {
     orders: OrderId -> ASR::OrderState,
     // アウトボックス。メッセージ ID はリストの番号
     outbox: List[OrderingEvent],
+    // 配信済みのメッセージ（アウトボックスの番号）
+    dispatched: Set[int],
     // 処理済みのメッセージ（在庫のアウトボックスの番号。在庫の引き当て結果を反映するハンドラーが記録する）
     processed: Set[int],
     // 確認メールを送った注文（送ったことの記録。WasAcknowledged が読み、SaveAcknowledgment が書く）
@@ -62,9 +68,24 @@ module eventFlow {
     stock: RS::StockProductCode -> int,
     // アウトボックス。メッセージ ID はリストの番号
     outbox: List[RS::ReserveStockEvent],
+    // 配信済みのメッセージ（アウトボックスの番号）
+    dispatched: Set[int],
     // 処理済みのメッセージ（注文のアウトボックスの番号。在庫を引き当てるハンドラーが記録する）
     processed: Set[int],
   }
+
+  /// どのコンテキストのアウトボックスか
+  type Source = OrderingOutbox | InventoryOutbox
+
+  /// メッセージを受け取るハンドラー
+  type Handler = ReserveStockHandler | ApplyStockReservationHandler | AcknowledgeOrderHandler
+
+  /// 1件のメッセージの配信: どのメッセージを、どのハンドラーがまだ処理していないか、「あとで送り直す」と答えたハンドラーがあったか
+  type Delivery = { source: Source, messageId: int, waitingFor: Set[Handler], retryLater: bool }
+
+  /// アウトボックスの配信の今の状態（配信の処理の中だけにある。DB にはない）
+  /// = 配信していない（Idle）OR 1件を配信している途中（Delivering）
+  type Relay = Idle | Delivering(Delivery)
 
   // =====================================================================
   // 腐敗防止層（ルール12）。受け取る側が、相手のイベントを自分の言葉に変換する
@@ -118,24 +139,33 @@ module eventFlow {
   var ordering: OrderingDatabase
   /// 在庫コンテキストの DB
   var inventory: InventoryDatabase
+  /// アウトボックスの配信の今の状態
+  var relay: Relay
   /// 外の世界: 送信サービスが受け付けた確認メール（宛先の注文 ID）。実装の状態ではない
   var sentMails: List[OrderId]
   /// 確認メールのハンドラーが、送ってからまだ記録していない確認メール（処理の途中。DB にはない。空か1つ）
   var sentNotRecorded: Set[AO::OrderAcknowledgmentSent]
 
-  // 検査のための記録（実装にはない）: 送信と記録の間で落ちた回数、直前の遷移の前の注文の状態、直前の遷移
+  // 検査のための記録（実装にはない）: 送信と記録の間で落ちた回数、送信サービスが受け付けなかったことのある注文、
+  // 直前の遷移の前の注文の状態、直前の遷移
   type LastStep =
     | Started
     | PlaceOrderRan
     | PlaceOrderRejected
+    | DeliveryStarted
     | ReserveStockRan
+    | ReserveStockRejected
     | DuplicateOrderPlacedDropped
     | ApplyStockReservationRan
     | DuplicateStockEventDropped
     | AcknowledgeOrderRan(AO::Result[AO::AcknowledgeOrderResult, AO::AcknowledgeOrderError])
     | AcknowledgmentRecorded
     | CrashedBetweenSendAndRecord
+    | CrashedDuringDelivery
+    | MarkedDispatched
+    | LeftPendingForRetry
   var crashesAfterSend: OrderId -> int
+  var refusedMailOrders: Set[OrderId]
   var ordersBefore: OrderId -> ASR::OrderState
   var lastStep: LastStep
 
@@ -147,11 +177,13 @@ module eventFlow {
   pure val INITIAL_STOCK: RS::StockProductCode -> int = Map(RS::WidgetStockCode(1) -> 3, RS::GizmoStockCode(1) -> 600)
 
   action init = all {
-    ordering' = { orders: Map(), outbox: [], processed: Set(), acknowledgedOrders: Set() },
-    inventory' = { stock: INITIAL_STOCK, outbox: [], processed: Set() },
+    ordering' = { orders: Map(), outbox: [], dispatched: Set(), processed: Set(), acknowledgedOrders: Set() },
+    inventory' = { stock: INITIAL_STOCK, outbox: [], dispatched: Set(), processed: Set() },
+    relay' = Idle,
     sentMails' = [],
     sentNotRecorded' = Set(),
     crashesAfterSend' = Map(),
+    refusedMailOrders' = Set(),
     ordersBefore' = Map(),
     lastStep' = Started,
   }
@@ -165,6 +197,38 @@ module eventFlow {
       }
       | _ => messages
     })
+
+  /// 受け取るハンドラー（注文のアウトボックスで配信するのは OrderPlaced だけ、在庫のアウトボックスは引き当ての結果だけ）
+  pure def handlersOf(source: Source): Set[Handler] =
+    match source {
+      | OrderingOutbox => Set(ReserveStockHandler, AcknowledgeOrderHandler)
+      | InventoryOutbox => Set(ApplyStockReservationHandler)
+    }
+
+  /// 配信済みでない（これから配信する）メッセージ
+  def pendingMessages(source: Source): Set[int] =
+    match source {
+      | OrderingOutbox => orderPlacedMessages(ordering.outbox).keys().exclude(ordering.dispatched)
+      | InventoryOutbox => inventory.outbox.indices().exclude(inventory.dispatched)
+    }
+
+  /// 配信している途中のメッセージ。配信していなければ、どのハンドラーも待っていない空の配信として読む
+  pure def currentDelivery(r: Relay): Delivery =
+    match r {
+      | Delivering(delivery) => delivery
+      | Idle => { source: OrderingOutbox, messageId: -1, waitingFor: Set(), retryLater: false }
+    }
+
+  /// ハンドラーが処理し終えた（「あとで送り直す」と答えたら retryLater）
+  pure def handlerFinished(r: Relay, handler: Handler, retryLater: bool): Relay =
+    match r {
+      | Delivering(delivery) => Delivering({
+        ...delivery,
+        waitingFor: delivery.waitingFor.exclude(Set(handler)),
+        retryLater: delivery.retryLater or retryLater,
+      })
+      | Idle => Idle
+    }
 
   // =====================================================================
   // 遷移（action）。1つの遷移が、1つのトランザクション（または外の世界への1回の働きかけ）
@@ -185,18 +249,35 @@ module eventFlow {
       | Err(_) => all { ordering' = ordering, lastStep' = PlaceOrderRejected }
     },
     inventory' = inventory,
+    relay' = relay,
     sentMails' = sentMails,
     sentNotRecorded' = sentNotRecorded,
     crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
+    ordersBefore' = ordering.orders,
+  }
+
+  /// 配信を始める: 配信済みでないメッセージを1件選び、受け取るハンドラーすべてに渡す準備をする
+  action startDelivery(source: Source, messageId: int): bool = all {
+    // 配信は1件ずつ
+    relay == Idle,
+    pendingMessages(source).contains(messageId),
+    relay' = Delivering({ source: source, messageId: messageId, waitingFor: handlersOf(source), retryLater: false }),
+    lastStep' = DeliveryStarted,
+    ordering' = ordering,
+    inventory' = inventory,
+    sentMails' = sentMails,
+    sentNotRecorded' = sentNotRecorded,
+    crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
     ordersBefore' = ordering.orders,
   }
 
   /// 在庫コンテキストに OrderPlaced が届く（在庫を引き当てるハンドラー。1つのトランザクション）。
   /// 処理済みなら捨てる。まだなら ReserveStock を実行し、引き当て後の在庫数・イベント・処理済みの記録をまとめて書き込む
-  action deliverToReserveStock(messageId: int): bool = all {
-    // 配信は1件ずつ（確認メールを送ってから記録するまでの間は、届かない）
-    sentNotRecorded == Set(),
-    orderPlacedMessages(ordering.outbox).keys().contains(messageId),
+  action deliverToReserveStock: bool = all {
+    currentDelivery(relay).waitingFor.contains(ReserveStockHandler),
+    val messageId = currentDelivery(relay).messageId
     if (inventory.processed.contains(messageId)) all {
       inventory' = inventory,
       lastStep' = DuplicateOrderPlacedDropped,
@@ -206,6 +287,7 @@ module eventFlow {
       match RS::reserveStock({ availableStock: inventory.stock }, toReserveStockCommand(order)) {
         | Ok(saved) => all {
           inventory' = {
+            ...inventory,
             stock: RS::saveStockLevels(inventory.stock, saved.stock),
             outbox: inventory.outbox.append(saved.event),
             processed: inventory.processed.union(Set(messageId)),
@@ -215,24 +297,25 @@ module eventFlow {
         // ドメインのエラーは、もう一度届いても結果が同じなので、処理済みにして記録だけ残す
         | Err(_) => all {
           inventory' = { ...inventory, processed: inventory.processed.union(Set(messageId)) },
-          lastStep' = ReserveStockRan,
+          lastStep' = ReserveStockRejected,
         }
       }
     },
+    relay' = handlerFinished(relay, ReserveStockHandler, false),
     ordering' = ordering,
     sentMails' = sentMails,
     sentNotRecorded' = sentNotRecorded,
     crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
     ordersBefore' = ordering.orders,
   }
 
   /// 注文コンテキストに StockReserved / StockReservationFailed が届く（在庫の引き当て結果を反映するハンドラー。
   /// 1つのトランザクション）。処理済みなら捨てる。まだなら ApplyStockReservation を実行し、注文の新しい状態・イベント・
   /// 処理済みの記録をまとめて書き込む
-  action deliverToApplyStockReservation(messageId: int): bool = all {
-    // 配信は1件ずつ
-    sentNotRecorded == Set(),
-    inventory.outbox.indices().contains(messageId),
+  action deliverToApplyStockReservation: bool = all {
+    currentDelivery(relay).waitingFor.contains(ApplyStockReservationHandler),
+    val messageId = currentDelivery(relay).messageId
     if (ordering.processed.contains(messageId)) all {
       ordering' = ordering,
       lastStep' = DuplicateStockEventDropped,
@@ -255,20 +338,22 @@ module eventFlow {
         }
       }
     },
+    relay' = handlerFinished(relay, ApplyStockReservationHandler, false),
     inventory' = inventory,
     sentMails' = sentMails,
     sentNotRecorded' = sentNotRecorded,
     crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
     ordersBefore' = ordering.orders,
   }
 
   /// 確認メールのハンドラーに OrderPlaced が届く（トランザクションで包まない。処理済みの記録も使わない）。
-  /// AcknowledgeOrder を実行し、送信サービスが受け付けたら、メールはもう外の世界に出ている。記録は次の遷移で書く
-  action deliverToAcknowledgeOrder(messageId: int, mailServiceAccepts: bool): bool = all {
-    // 配信は1件ずつ
+  /// AcknowledgeOrder を実行する。送信サービスが受け付けたら、メールはもう外の世界に出ていて、記録は次の遷移で書く。
+  /// 受け付けなかったら（NotSent）、何も記録せず「あとで送り直す」と答える
+  action deliverToAcknowledgeOrder(mailServiceAccepts: bool): bool = all {
+    currentDelivery(relay).waitingFor.contains(AcknowledgeOrderHandler),
     sentNotRecorded == Set(),
-    orderPlacedMessages(ordering.outbox).keys().contains(messageId),
-    val order = orderPlacedMessages(ordering.outbox).get(messageId)
+    val order = orderPlacedMessages(ordering.outbox).get(currentDelivery(relay).messageId)
     val deps = {
       // 注文の状態は問わない（どの状態でも送る）
       orders: ordering.orders.keys().mapBy(id => ASR::orderOf(ordering.orders.get(id))),
@@ -279,13 +364,34 @@ module eventFlow {
     all {
       match result {
         | Ok(acknowledged) => match acknowledged {
+          // 送った。ハンドラーは、送ったことを記録するまで終わらない
           | AcknowledgmentSent(acknowledgment) => all {
             sentMails' = sentMails.append(acknowledgment.orderId),
             sentNotRecorded' = Set(acknowledgment),
+            relay' = relay,
+            refusedMailOrders' = refusedMailOrders,
           }
-          | _ => all { sentMails' = sentMails, sentNotRecorded' = sentNotRecorded }
+          | AlreadyAcknowledged => all {
+            sentMails' = sentMails,
+            sentNotRecorded' = sentNotRecorded,
+            relay' = handlerFinished(relay, AcknowledgeOrderHandler, false),
+            refusedMailOrders' = refusedMailOrders,
+          }
+          // 送信サービスが受け付けなかった。「あとで送り直す」と答える
+          | NotSent => all {
+            sentMails' = sentMails,
+            sentNotRecorded' = sentNotRecorded,
+            relay' = handlerFinished(relay, AcknowledgeOrderHandler, true),
+            refusedMailOrders' = refusedMailOrders.union(Set(order.orderId)),
+          }
         }
-        | Err(_) => all { sentMails' = sentMails, sentNotRecorded' = sentNotRecorded }
+        // 注文が見つからない（この仕様では起きない）。記録だけ残して終える
+        | Err(_) => all {
+          sentMails' = sentMails,
+          sentNotRecorded' = sentNotRecorded,
+          relay' = handlerFinished(relay, AcknowledgeOrderHandler, false),
+          refusedMailOrders' = refusedMailOrders,
+        }
       },
       lastStep' = AcknowledgeOrderRan(result),
     },
@@ -296,7 +402,7 @@ module eventFlow {
   }
 
   /// 送ったことを保存する（SaveAcknowledgment）。送ったことの記録と OrderAcknowledgmentSent を、
-  /// 注文コンテキストの1つのトランザクションで書き込む
+  /// 注文コンテキストの1つのトランザクションで書き込む。これで確認メールのハンドラーは処理し終える
   action recordAcknowledgment(acknowledgment: AO::OrderAcknowledgmentSent): bool = all {
     sentNotRecorded.contains(acknowledgment),
     ordering' = {
@@ -305,10 +411,12 @@ module eventFlow {
       outbox: ordering.outbox.append(FromAcknowledgeOrder(acknowledgment)),
     },
     sentNotRecorded' = Set(),
+    relay' = handlerFinished(relay, AcknowledgeOrderHandler, false),
     lastStep' = AcknowledgmentRecorded,
     inventory' = inventory,
     sentMails' = sentMails,
     crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
     ordersBefore' = ordering.orders,
   }
 
@@ -316,11 +424,54 @@ module eventFlow {
   action crashBetweenSendAndRecord(acknowledgment: AO::OrderAcknowledgmentSent): bool = all {
     sentNotRecorded.contains(acknowledgment),
     sentNotRecorded' = Set(),
+    relay' = Idle,
     crashesAfterSend' = crashesAfterSend.put(acknowledgment.orderId, crashesOf(acknowledgment.orderId) + 1),
     lastStep' = CrashedBetweenSendAndRecord,
     ordering' = ordering,
     inventory' = inventory,
     sentMails' = sentMails,
+    refusedMailOrders' = refusedMailOrders,
+    ordersBefore' = ordering.orders,
+  }
+
+  /// 配信の途中で落ちる（ハンドラーとハンドラーの間、または配信済みにする前）。メッセージは配信済みにならないので、
+  /// 後でもう一度届く
+  action crashDuringDelivery: bool = all {
+    relay != Idle,
+    sentNotRecorded == Set(),
+    relay' = Idle,
+    lastStep' = CrashedDuringDelivery,
+    ordering' = ordering,
+    inventory' = inventory,
+    sentMails' = sentMails,
+    sentNotRecorded' = sentNotRecorded,
+    crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
+    ordersBefore' = ordering.orders,
+  }
+
+  /// 配信を終える: すべてのハンドラーが処理し終えたら、どれも「あとで送り直す」と答えていなければ、送る側の
+  /// アウトボックスで配信済みにする（そのコンテキストの1つのトランザクション）。答えていれば配信済みにしない
+  action finishDelivery: bool = all {
+    relay != Idle,
+    currentDelivery(relay).waitingFor == Set(),
+    val delivery = currentDelivery(relay)
+    if (delivery.retryLater) all {
+      ordering' = ordering,
+      inventory' = inventory,
+      lastStep' = LeftPendingForRetry,
+    } else all {
+      ordering' = if (delivery.source == OrderingOutbox)
+        { ...ordering, dispatched: ordering.dispatched.union(Set(delivery.messageId)) } else ordering,
+      inventory' = if (delivery.source == InventoryOutbox)
+        { ...inventory, dispatched: inventory.dispatched.union(Set(delivery.messageId)) } else inventory,
+      lastStep' = MarkedDispatched,
+    },
+    relay' = Idle,
+    sentMails' = sentMails,
+    sentNotRecorded' = sentNotRecorded,
+    crashesAfterSend' = crashesAfterSend,
+    refusedMailOrders' = refusedMailOrders,
     ordersBefore' = ordering.orders,
   }
 
@@ -343,6 +494,8 @@ module eventFlow {
     [gizmoLine(1, 500)],
     // 在庫に記録のない製品（足りなかったになる）
     [widgetLine(3, 1)],
+    // 明細のない注文
+    [],
   )
 
   action step = any {
@@ -355,19 +508,19 @@ module eventFlow {
         placeOrder({ ...PO::VALID_ORDER, orderId: orderId, lines: lines }),
       }
     },
-    // 配信は少なくとも1回: 届いたことのあるメッセージも、もう一度届きうる
     {
-      nondet messageId = orderPlacedMessages(ordering.outbox).keys().oneOf()
-      deliverToReserveStock(messageId)
+      nondet messageId = pendingMessages(OrderingOutbox).oneOf()
+      startDelivery(OrderingOutbox, messageId)
     },
     {
-      nondet messageId = inventory.outbox.indices().oneOf()
-      deliverToApplyStockReservation(messageId)
+      nondet messageId = pendingMessages(InventoryOutbox).oneOf()
+      startDelivery(InventoryOutbox, messageId)
     },
+    deliverToReserveStock,
+    deliverToApplyStockReservation,
     {
-      nondet messageId = orderPlacedMessages(ordering.outbox).keys().oneOf()
       nondet mailServiceAccepts = Set(true, false).oneOf()
-      deliverToAcknowledgeOrder(messageId, mailServiceAccepts)
+      deliverToAcknowledgeOrder(mailServiceAccepts)
     },
     {
       nondet acknowledgment = sentNotRecorded.oneOf()
@@ -377,6 +530,8 @@ module eventFlow {
       nondet acknowledgment = sentNotRecorded.oneOf()
       crashBetweenSendAndRecord(acknowledgment)
     },
+    crashDuringDelivery,
+    finishDelivery,
   }
 
   // =====================================================================
@@ -438,6 +593,9 @@ module eventFlow {
       | _ => false
     }).length()
 
+  /// 配信済みにした OrderPlaced（メッセージ ID）
+  val dispatchedOrderPlaced: Set[int] = orderPlacedMessages(ordering.outbox).keys().intersect(ordering.dispatched)
+
   /// 在庫数は負にならない
   invariant stockNeverNegative = inventory.stock.keys().forall(code => inventory.stock.get(code) >= 0)
 
@@ -481,6 +639,26 @@ module eventFlow {
     ordering.orders.keys().forall(id => ordersBefore.keys().contains(id) or ASR::isPendingStock(ordering.orders.get(id))),
   }
 
+  /// 受け付けた注文の OrderPlaced は、在庫の引き当てで検証エラーにならない（在庫が処理済みにした OrderPlaced には、
+  /// その注文の引き当ての結果がある。結果は注文に届くので、注文は引き当て待ちのまま残らない）
+  invariant placedOrderIsNeverRejectedByReserveStock =
+    inventory.processed.forall(messageId => and {
+      orderPlacedMessages(ordering.outbox).keys().contains(messageId),
+      countReservationResults(inventory.outbox, orderPlacedMessages(ordering.outbox).get(messageId).orderId) == 1,
+    })
+
+  /// 確認メールを送ったことを記録していない注文の OrderPlaced は、配信済みにならない（送り直す）
+  invariant unacknowledgedOrderPlacedIsNotDispatched =
+    dispatchedOrderPlaced.forall(messageId =>
+      ordering.acknowledgedOrders.contains(orderPlacedMessages(ordering.outbox).get(messageId).orderId))
+
+  /// 配信済みのメッセージは、処理済みの記録を持つ受け取る側がすべて処理している
+  /// （OrderPlaced は在庫の引き当て、StockReserved / StockReservationFailed は引き当て結果の反映）
+  invariant dispatchedOnlyAfterReceiversProcessed = and {
+    dispatchedOrderPlaced.subseteq(inventory.processed),
+    inventory.dispatched.subseteq(ordering.processed),
+  }
+
   /// 確認メールは注文ごとに1回だけ。ただし、送信と記録の間で落ちた回数だけ、余分に送られうる
   invariant mailSentOnceUnlessCrashed =
     AO::toSet(sentMails).forall(id => AO::countMails(sentMails, id) <= 1 + crashesOf(id))
@@ -499,10 +677,17 @@ module eventFlow {
   observation orderConfirmedAndAcknowledged =
     ordering.orders.keys().exists(id => isConfirmed(ordering.orders.get(id)) and ordering.acknowledgedOrders.contains(id))
   observation orderCancelled = ordering.orders.keys().exists(id => isCancelled(ordering.orders.get(id)))
+  /// 明細のない注文は受け付けない
+  observation emptyOrderRejected = lastStep == PlaceOrderRejected
   observation duplicateOrderPlacedDropped = lastStep == DuplicateOrderPlacedDropped
   observation duplicateStockEventDropped = lastStep == DuplicateStockEventDropped
   observation mailNotSent = lastStep == AcknowledgeOrderRan(AO::Ok(AO::NotSent))
   observation alreadyAcknowledged = lastStep == AcknowledgeOrderRan(AO::Ok(AO::AlreadyAcknowledged))
+  observation messageDispatched = lastStep == MarkedDispatched
+  /// 確認メールのハンドラーが「あとで送り直す」と答え、OrderPlaced を配信済みにしなかった
+  observation orderPlacedLeftPendingForRetry = lastStep == LeftPendingForRetry
+  /// 送信サービスが一度受け付けなかった確認メールを、送り直して記録した
+  observation refusedMailSentLater = ordering.acknowledgedOrders.exists(id => refusedMailOrders.contains(id))
   /// 取り消した注文にも、確認メールを送る（注文の状態は問わない）
   observation mailSentForCancelledOrder = match lastStep {
     | AcknowledgeOrderRan(result) => ordering.orders.keys().exists(id =>
@@ -513,40 +698,54 @@ module eventFlow {
   observation secondMailAfterCrash = AO::toSet(sentMails).exists(id => AO::countMails(sentMails, id) >= 2)
 
   // =====================================================================
-  // シナリオ（run）。文書の流れと、重複した配信・途中で落ちる場合
+  // シナリオ（run）。文書の流れと、重複した配信・途中で落ちる場合・送り直す場合
   // =====================================================================
 
   /// 注文 1（place-order.qnt の正しい注文。W1 を2個）。アウトボックスは 0: OrderPlaced、1: BillableOrderPlaced
   pure val ORDER_1: PO::UnvalidatedOrder = PO::VALID_ORDER
 
-  /// 注文を受け付け、在庫を引き当て、注文を確定し、確認メールを1回送る
+  /// 注文を受け付け、在庫を引き当て、確認メールを1回送り、注文を確定する。メッセージはどちらも配信済みになる
   run orderIsReservedConfirmedAndAcknowledgedTest =
     init
       .then(placeOrder(ORDER_1))
-      .then(deliverToReserveStock(0))
-      .then(deliverToApplyStockReservation(0))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      .then(deliverToAcknowledgeOrder(true))
       .then(recordAcknowledgment({ orderId: 1 }))
+      .then(finishDelivery)
+      .then(startDelivery(InventoryOutbox, 0))
+      .then(deliverToApplyStockReservation)
+      .then(finishDelivery)
       .expect(and {
         ordering.orders.get(1) == ASR::Confirmed(ASR::placedOrder(1)),
         inventory.stock.get(RS::WidgetStockCode(1)) == 1,
         sentMails == [1],
         ordering.acknowledgedOrders == Set(1),
+        ordering.dispatched == Set(0),
+        inventory.dispatched == Set(0),
       })
 
   /// 同じ OrderPlaced が2回届いても、在庫は1回しか減らない（2回目は処理済みとして捨てる）。StockReserved の2回目も同じ
   run duplicateOrderPlacedReducesStockOnceTest =
     init
       .then(placeOrder(ORDER_1))
-      .then(deliverToReserveStock(0))
-      .then(deliverToReserveStock(0))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      // 配信済みにする前に落ちたので、次の配信でもう一度届く
+      .then(crashDuringDelivery)
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
       .expect(and {
         lastStep == DuplicateOrderPlacedDropped,
         inventory.stock.get(RS::WidgetStockCode(1)) == 1,
         inventory.outbox.length() == 1,
       })
-      .then(deliverToApplyStockReservation(0))
-      .then(deliverToApplyStockReservation(0))
+      .then(crashDuringDelivery)
+      .then(startDelivery(InventoryOutbox, 0))
+      .then(deliverToApplyStockReservation)
+      .then(crashDuringDelivery)
+      .then(startDelivery(InventoryOutbox, 0))
+      .then(deliverToApplyStockReservation)
       .expect(and {
         lastStep == DuplicateStockEventDropped,
         ordering.orders.get(1) == ASR::Confirmed(ASR::placedOrder(1)),
@@ -556,14 +755,67 @@ module eventFlow {
   run shortStockCancelsOrderAndKeepsStockTest =
     init
       .then(placeOrder(ORDER_1))
-      .then(deliverToReserveStock(0))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      .then(crashDuringDelivery)
       // 注文 2 のアウトボックスは 2: OrderPlaced、3: BillableOrderPlaced
       .then(placeOrder({ ...ORDER_1, orderId: 2 }))
-      .then(deliverToReserveStock(2))
+      .then(startDelivery(OrderingOutbox, 2))
+      .then(deliverToReserveStock)
+      .then(crashDuringDelivery)
       // 在庫のアウトボックスは 0: 注文 1 の StockReserved、1: 注文 2 の StockReservationFailed
-      .then(deliverToApplyStockReservation(1))
+      .then(startDelivery(InventoryOutbox, 1))
+      .then(deliverToApplyStockReservation)
       .expect(and {
         ordering.orders.get(2) == ASR::Cancelled({ order: ASR::placedOrder(2), shortProducts: [PO::WidgetCode(1)] }),
+        inventory.stock.get(RS::WidgetStockCode(1)) == 1,
+      })
+
+  /// 明細のない注文は受け付けないので、OrderPlaced は出ず、在庫の引き当てにも届かない
+  run emptyOrderIsNotPlacedTest =
+    init
+      .then(placeOrder({ ...ORDER_1, lines: [] }))
+      .expect(and {
+        lastStep == PlaceOrderRejected,
+        ordering.orders == Map(),
+        ordering.outbox == [],
+      })
+
+  /// 送信サービスが受け付けなければ、何も記録せず、OrderPlaced は配信済みにならない。送り直しを待つ間も、ほかの
+  /// メッセージは配信する。次の配信で同じ OrderPlaced がもう一度届き、在庫の引き当ては2回目を捨て、確認メールは
+  /// 送り直して1回だけ記録する
+  run refusedMailIsRetriedUntilSentTest =
+    init
+      .then(placeOrder(ORDER_1))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      .then(deliverToAcknowledgeOrder(false))
+      .then(finishDelivery)
+      .expect(and {
+        lastStep == LeftPendingForRetry,
+        not(ordering.dispatched.contains(0)),
+        sentMails == [],
+        ordering.acknowledgedOrders == Set(),
+      })
+      .then(startDelivery(InventoryOutbox, 0))
+      .then(deliverToApplyStockReservation)
+      .then(finishDelivery)
+      .expect(and {
+        ordering.orders.get(1) == ASR::Confirmed(ASR::placedOrder(1)),
+        inventory.dispatched == Set(0),
+      })
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      .expect(lastStep == DuplicateOrderPlacedDropped)
+      .then(deliverToAcknowledgeOrder(true))
+      .then(recordAcknowledgment({ orderId: 1 }))
+      .then(finishDelivery)
+      .expect(and {
+        lastStep == MarkedDispatched,
+        ordering.dispatched.contains(0),
+        sentMails == [1],
+        ordering.acknowledgedOrders == Set(1),
+        countAcknowledgmentEvents(ordering.outbox, 1) == 1,
         inventory.stock.get(RS::WidgetStockCode(1)) == 1,
       })
 
@@ -572,9 +824,14 @@ module eventFlow {
     init
       // W3 は在庫に記録がない。請求額が0なので、アウトボックスは 0: OrderPlaced だけ
       .then(placeOrder({ ...ORDER_1, lines: [widgetLine(3, 1)] }))
-      .then(deliverToReserveStock(0))
-      .then(deliverToApplyStockReservation(0))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToReserveStock)
+      .then(crashDuringDelivery)
+      .then(startDelivery(InventoryOutbox, 0))
+      .then(deliverToApplyStockReservation)
+      .then(finishDelivery)
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToAcknowledgeOrder(true))
       .expect(and {
         isCancelled(ordering.orders.get(1)),
         sentMails == [1],
@@ -584,9 +841,12 @@ module eventFlow {
   run redeliveredOrderPlacedSendsNoSecondMailTest =
     init
       .then(placeOrder(ORDER_1))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToAcknowledgeOrder(true))
       .then(recordAcknowledgment({ orderId: 1 }))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(crashDuringDelivery)
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToAcknowledgeOrder(true))
       .expect(and {
         lastStep == AcknowledgeOrderRan(AO::Ok(AO::AlreadyAcknowledged)),
         sentMails == [1],
@@ -597,26 +857,16 @@ module eventFlow {
   run crashBetweenSendAndRecordSendsSecondMailTest =
     init
       .then(placeOrder(ORDER_1))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToAcknowledgeOrder(true))
       .then(crashBetweenSendAndRecord({ orderId: 1 }))
-      .then(deliverToAcknowledgeOrder(0, true))
+      .then(startDelivery(OrderingOutbox, 0))
+      .then(deliverToAcknowledgeOrder(true))
       .then(recordAcknowledgment({ orderId: 1 }))
       .expect(and {
         sentMails == [1, 1],
         crashesAfterSend.get(1) == 1,
         ordering.acknowledgedOrders == Set(1),
         countAcknowledgmentEvents(ordering.outbox, 1) == 1,
-      })
-
-  /// 送信サービスが受け付けなければ、何も記録しない
-  run refusedMailIsNotRecordedTest =
-    init
-      .then(placeOrder(ORDER_1))
-      .then(deliverToAcknowledgeOrder(0, false))
-      .expect(and {
-        lastStep == AcknowledgeOrderRan(AO::Ok(AO::NotSent)),
-        sentMails == [],
-        sentNotRecorded == Set(),
-        ordering.acknowledgedOrders == Set(),
       })
 }

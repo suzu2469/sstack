@@ -15,6 +15,9 @@
 // - 送信サービスが受け付けたメールは「外の世界」の var（sentMails）に記録する。実装の状態ではない。
 // - このワークフローはトランザクションで包まない（メール送信は取り消せない）。この仕様では1回の実行を1つの遷移で
 //   書いた。送信と記録の間で落ちる場合（2回送られうる）は event-flow.qnt に書いた。
+// - 送信サービスが受け付けなかった（NotSent）ときに送り直すのは、受け取るハンドラーとアウトボックスの配信
+//   （OrderPlaced を配信済みにしない）。それも event-flow.qnt に書いた。この仕様では、NotSent なら何も保存しない
+//   ことと、送り直したときに、まだ送っていなければ送ることだけを書く。
 module acknowledgeOrder {
 
   import placeOrder as PO from "./place-order"
@@ -264,7 +267,7 @@ module acknowledgeOrder {
         outbox == [{ orderId: 1 }],
       })
 
-  /// 送信サービスが受け付けなければ NotSent で、送ったことは保存しない
+  /// 送信サービスが受け付けなければ NotSent で、送ったことは保存しない。送り直して受け付けられたら、そこで送って記録する
   run refusedMailRecordsNothingTest =
     init
       .then(runAcknowledgeOrder(false, { orderId: 1 }))
@@ -273,6 +276,12 @@ module acknowledgeOrder {
         sentMails == [],
         acknowledgedOrders == Set(),
         outbox == [],
+      })
+      .then(runAcknowledgeOrder(true, { orderId: 1 }))
+      .expect(and {
+        lastRun == Finished(AcknowledgmentSent({ orderId: 1 })),
+        sentMails == [1],
+        outbox == [{ orderId: 1 }],
       })
 
   /// 注文が見つからなければ OrderNotFound で、メールは送らない

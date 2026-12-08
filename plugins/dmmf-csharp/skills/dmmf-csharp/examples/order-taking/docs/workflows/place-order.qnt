@@ -54,7 +54,7 @@ module placeOrder {
 
   type ValidatedOrderLine = { productCode: ProductCode, quantity: OrderQuantity }
 
-  /// 検証済みの注文（ValidatedOrder）
+  /// 検証済みの注文（ValidatedOrder）。明細は1つ以上
   type ValidatedOrder = { orderId: OrderId, billingAddress: AddressId, lines: List[ValidatedOrderLine] }
 
   type PricedOrderLine = { productCode: ProductCode, quantity: OrderQuantity, linePrice: int }
@@ -148,6 +148,8 @@ module placeOrder {
     if (order.customerInfo == Malformed) Err(ValidationError)
     else if (not(isValidAddress(deps, order.shippingAddress))) Err(ValidationError)
     else if (not(isValidAddress(deps, order.billingAddress))) Err(ValidationError)
+    // 明細が1つもない注文は受け付けない（在庫の引き当てが検証エラーになり、引き当て待ちのまま残るため）
+    else if (order.lines == []) Err(ValidationError)
     else match traverse(order.lines, line => toValidatedOrderLine(deps, line)) {
       | Ok(lines) => Ok({ orderId: order.orderId, billingAddress: addressIdOf(order.billingAddress), lines: lines })
       | Err(error) => Err(error)
@@ -316,6 +318,9 @@ module placeOrder {
       | NotRunYet => true
     }
 
+  /// 保存した注文には、明細が1つ以上ある
+  invariant savedOrdersHaveLines = pendingOrders.keys().forall(id => pendingOrders.get(id).lines != [])
+
   /// 保存した注文の請求額は明細金額の合計で、明細金額も請求額も上限を超えない
   invariant savedOrdersArePriced =
     pendingOrders.keys().forall(id =>
@@ -400,6 +405,12 @@ module placeOrder {
     init
       .then(runPlaceOrder(DEPS, { ...VALID_ORDER, shippingAddress: AddressText(2) }))
       .expect(lastRun == Rejected(ValidationError))
+
+  /// 明細が1つもない注文は検証エラーで、何も保存しない
+  run orderWithoutLinesSavesNothingTest =
+    init
+      .then(runPlaceOrder(DEPS, { ...VALID_ORDER, lines: [] }))
+      .expect(and { lastRun == Rejected(ValidationError), pendingOrders == Map(), outbox == [] })
 
   /// ギズモの数量が重さの範囲外（0.05kg 未満）なら検証エラー
   run gizmoUnderMinimumWeightIsValidationErrorTest =

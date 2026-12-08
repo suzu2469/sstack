@@ -4,18 +4,16 @@
 // 検査（このフォルダーで実行する）:
 //   quint typecheck reserve-stock.qnt
 //   quint test reserve-stock.qnt
-//   quint run reserve-stock.qnt --max-steps=5 --max-samples=3000
+//   quint run reserve-stock.qnt --max-steps=5 --max-samples=10000
 //
 // 仕様に書いたこと / 書かなかったこと:
 // - 文字列の形式・文字数（注文 ID、在庫の製品コード）は Quint では書けない。制約付きの型（文書の data）が
 //   受け持つので、ここでは「形式が正しいか」だけを区別する（MalformedOrderId、MalformedStockProductCode）。
-// - 数量は整数で表す（ギズモの重さは 0.01kg 単位。place-order.qnt と同じ）。在庫の数量の範囲（0〜1000000）は、
-//   この整数にそのまま当てる。
+// - 数量は整数で表す。ギズモの重さは 0.01kg 単位（place-order.qnt と同じ）。数量の範囲は製品の単位（ウィジェットは
+//   個数、ギズモは kg）の数に当てるので、引き当てる数量の上限 1000000 は、ギズモでは 100000000（0.01kg 単位）になる。
 // - 同じ OrderPlaced が2回届いても2回は引き当てないこと（処理済みのメッセージの記録）は、受け取る側の仕組みなので
 //   event-flow.qnt に書いた。この仕様では、届いたコマンドを毎回1回の実行として扱う。
 // - 前提: 在庫に記録のない製品は、在庫数0として読む（実装の availableOf に合わせた。文書には書いていない）。
-// - 前提: 数量0の明細も検証を通る（在庫の数量の範囲が0から）。明細が1つもないコマンドは、何も引かない
-//   StockReserved になる（実装に合わせた。文書には書いていない）。
 module reserveStock {
 
   type Result[ok, err] = Ok(ok) | Err(err)
@@ -43,10 +41,10 @@ module reserveStock {
   /// 引き当てのコマンド（ReserveStockCommand）= 注文 ID AND 明細のリスト
   type ReserveStockCommand = { orderId: UnvalidatedOrderReference, lines: List[UnvalidatedReservationLine] }
 
-  /// 検証済みの明細（ReservationLine）。数量は在庫の数量（StockQuantity）
+  /// 引き当ての明細（ReservationLine）= 在庫の製品コード AND 引き当てる数量（ReservationQuantity）
   type ReservationLine = { productCode: StockProductCode, quantity: int }
 
-  /// 検証済みのコマンド
+  /// 検証済みのコマンド（明細は1つ以上）
   type ValidatedCommand = { order: OrderReference, lines: List[ReservationLine] }
 
   /// 在庫数（StockLevel）= 在庫の製品コード AND 在庫の数量
@@ -63,8 +61,15 @@ module reserveStock {
   /// 成功したときに、まとめて保存するもの（SaveStockReservation の引数）。足りなかったときは、在庫数が空でイベントだけ
   type StockReservation = { stock: List[StockLevel], event: ReserveStockEvent }
 
-  pure val MIN_STOCK_QUANTITY = 0
-  pure val MAX_STOCK_QUANTITY = 1000000
+  /// 引き当てる数量（ReservationQuantity）= 0 より大きく 1000000 以下（製品の単位）。0 は受け付けない。この仕様の整数では、ウィジェットは 1〜1000000 個、ギズモは 1〜100000000（0.01kg 単位）
+  pure val MIN_RESERVATION_QUANTITY = 1
+
+  /// 引き当てる数量の上限。製品の単位で 1000000（ウィジェットは個数、ギズモは kg。kg は 0.01kg 単位で表すので 100 倍）
+  pure def maxReservationQuantity(productCode: StockProductCode): int =
+    match productCode {
+      | WidgetStockCode(_) => 1000000
+      | GizmoStockCode(_) => 1000000 * 100
+    }
 
   // =====================================================================
   // 依存（I/O）。ワークフローの外の世界が答える
@@ -95,24 +100,26 @@ module reserveStock {
       | MalformedOrderId => Err({ fieldName: "OrderId" })
     }
 
-  /// 明細ごとに、製品コードの形式と、数量の範囲（0〜1000000）を検証する
+  /// 明細ごとに、製品コードの形式と、引き当てる数量の範囲（0 より大きく 1000000 以下。製品の単位）を検証する
   pure def toReservationLine(line: UnvalidatedReservationLine): Result[ReservationLine, ValidationError] =
     match line.productCode {
       | MalformedStockProductCode => Err({ fieldName: "ProductCode" })
       | StockProductCodeText(code) =>
-        if (MIN_STOCK_QUANTITY <= line.quantity and line.quantity <= MAX_STOCK_QUANTITY)
+        if (MIN_RESERVATION_QUANTITY <= line.quantity and line.quantity <= maxReservationQuantity(code))
           Ok({ productCode: code, quantity: line.quantity })
         else Err({ fieldName: "Quantity" })
     }
 
-  /// ステップ1: コマンドを検証する。最初の検証エラーで終わる
+  /// ステップ1: コマンドを検証する（注文 ID、明細が1つ以上あるか、明細ごとの製品コードと数量）。最初の検証エラーで終わる
   pure def validateCommand(command: ReserveStockCommand): Result[ValidatedCommand, ValidationError] =
     match toOrderReference(command.orderId) {
       | Err(error) => Err(error)
-      | Ok(order) => match traverse(command.lines, toReservationLine) {
-        | Err(error) => Err(error)
-        | Ok(lines) => Ok({ order: order, lines: lines })
-      }
+      | Ok(order) =>
+        if (command.lines == []) Err({ fieldName: "Lines" })
+        else match traverse(command.lines, toReservationLine) {
+          | Err(error) => Err(error)
+          | Ok(lines) => Ok({ order: order, lines: lines })
+        }
     }
 
   /// 必要な数量のリストに、明細を1つ足す（同じ製品があれば、その数量に足す）
@@ -191,7 +198,7 @@ module reserveStock {
     | NotRunYet
     | Reserved(ReserveStockCommand)
     | ReservationFailed(ReserveStockCommand)
-    | Rejected(ValidationError)
+    | Rejected({ command: ReserveStockCommand, error: ValidationError })
   var lastRun: LastRun
   var stockBefore: StockProductCode -> int
   var outboxBefore: List[ReserveStockEvent]
@@ -224,7 +231,7 @@ module reserveStock {
       | Err(error) => all {
         stock' = stock,
         outbox' = outbox,
-        lastRun' = Rejected(error),
+        lastRun' = Rejected({ command: command, error: error }),
       }
     },
   }
@@ -241,7 +248,8 @@ module reserveStock {
     StockProductCodeText(GizmoStockCode(1)),
     MalformedStockProductCode,
   )
-  pure val QUANTITIES: Set[int] = Set(-1, 0, 1, 4, 6, 1000001)
+  /// 数量の候補（1000000 と 100000000 の前後は、ウィジェットとギズモの上限の境目）
+  pure val QUANTITIES: Set[int] = Set(-1, 0, 1, 4, 6, 1000000, 1000001, 100000000, 100000001)
   pure val LINES: Set[UnvalidatedReservationLine] =
     tuples(PRODUCT_CODES, QUANTITIES).map(((code, quantity)) => { productCode: code, quantity: quantity })
 
@@ -291,6 +299,13 @@ module reserveStock {
   def addedOneEvent(isExpected: ReserveStockEvent => bool): bool =
     if (outbox.length() == outboxBefore.length() + 1) isExpected(outbox[outbox.length() - 1]) else false
 
+  /// どの明細の数量も、引き当てる数量の範囲（0 より大きく 1000000 以下。製品の単位）に入っている
+  pure def allQuantitiesInRange(command: ReserveStockCommand): bool =
+    command.lines.foldl(true, (ok, line) => ok and match line.productCode {
+      | StockProductCodeText(code) => MIN_RESERVATION_QUANTITY <= line.quantity and line.quantity <= maxReservationQuantity(code)
+      | MalformedStockProductCode => false
+    })
+
   /// 在庫数は負にならない
   invariant stockNeverNegative = stock.keys().forall(code => stock.get(code) >= 0)
 
@@ -319,6 +334,14 @@ module reserveStock {
           | StockReservationFailed(failed) => failed.shortProducts.foldl(Set(), (codes, code) => codes.union(Set(code))) == expected
           | StockReserved(_) => false
         })
+      | _ => true
+    }
+
+  /// 引き当てた・足りなかったになるのは、明細が1つ以上あり、どの明細の数量も 0 より大きく 1000000 以下（製品の単位）のコマンドだけ
+  invariant onlyCommandsWithValidLinesAreDecided =
+    match lastRun {
+      | Reserved(command) => command.lines != [] and allQuantitiesInRange(command)
+      | ReservationFailed(command) => command.lines != [] and allQuantitiesInRange(command)
       | _ => true
     }
 
@@ -361,6 +384,22 @@ module reserveStock {
     | Rejected(_) => true
     | _ => false
   }
+  observation rejectedEmptyCommand = match lastRun {
+    | Rejected(rejected) => rejected.command.lines == [] and rejected.error == { fieldName: "Lines" }
+    | _ => false
+  }
+  observation rejectedZeroQuantity = match lastRun {
+    | Rejected(rejected) =>
+      rejected.error == { fieldName: "Quantity" } and rejected.command.lines.foldl(false, (found, line) => found or line.quantity == 0)
+    | _ => false
+  }
+  /// ギズモは kg で上限を見るので、ウィジェットの上限（1000000）を超える数（0.01kg 単位）でも検証を通る
+  observation largeGizmoWeightPassesValidation = match lastRun {
+    | Reserved(_) => false
+    | ReservationFailed(command) => command.lines.foldl(false, (found, line) =>
+      found or (line.productCode == StockProductCodeText(GizmoStockCode(1)) and line.quantity > 1000000))
+    | _ => false
+  }
   /// 明細ごとには足りるが、同じ製品の数量を合計すると足りない
   observation shortOnlyAfterSumming = match lastRun {
     | ReservationFailed(command) => command.lines.foldl(true, (fits, line) => fits and match line.productCode {
@@ -376,6 +415,13 @@ module reserveStock {
 
   pure def line(code: StockProductCode, quantity: int): UnvalidatedReservationLine =
     { productCode: StockProductCodeText(code), quantity: quantity }
+
+  /// 直前の実行が、その項目の検証エラーで終わった
+  def rejectedBecauseOf(fieldName: str): bool =
+    match lastRun {
+      | Rejected(rejected) => rejected.error == { fieldName: fieldName }
+      | _ => false
+    }
 
   /// 在庫が足りれば引き当て、引き当て後の在庫数と StockReserved を保存する
   run enoughStockIsReservedTest =
@@ -413,17 +459,37 @@ module reserveStock {
   run malformedProductCodeSavesNothingTest =
     init
       .then(runReserveStock({ orderId: OrderIdText(1), lines: [{ productCode: MalformedStockProductCode, quantity: 1 }] }))
-      .expect(and { lastRun == Rejected({ fieldName: "ProductCode" }), stock == INITIAL_STOCK, outbox == [] })
+      .expect(and { rejectedBecauseOf("ProductCode"), stock == INITIAL_STOCK, outbox == [] })
 
-  /// 数量が範囲外（1000000 を超える）なら検証エラーで、何も保存しない
+  /// 明細が1つもなければ検証エラーで、何も保存しない（引き当てるものがない）
+  run emptyCommandSavesNothingTest =
+    init
+      .then(runReserveStock({ orderId: OrderIdText(1), lines: [] }))
+      .expect(and { rejectedBecauseOf("Lines"), stock == INITIAL_STOCK, outbox == [] })
+
+  /// 数量が0の明細があれば検証エラーで、ほかの明細も引き当てない
+  run zeroQuantityLineSavesNothingTest =
+    init
+      .then(runReserveStock({ orderId: OrderIdText(1), lines: [line(WidgetStockCode(1), 4), line(GizmoStockCode(1), 0)] }))
+      .expect(and { rejectedBecauseOf("Quantity"), stock == INITIAL_STOCK, outbox == [] })
+
+  /// 数量が範囲外（1000000 個を超える）なら検証エラーで、何も保存しない
   run quantityOverLimitSavesNothingTest =
     init
       .then(runReserveStock({ orderId: OrderIdText(1), lines: [line(WidgetStockCode(1), 1000001)] }))
-      .expect(and { lastRun == Rejected({ fieldName: "Quantity" }), stock == INITIAL_STOCK, outbox == [] })
+      .expect(and { rejectedBecauseOf("Quantity"), stock == INITIAL_STOCK, outbox == [] })
+
+  /// ギズモの上限は kg で 1000000（0.01kg 単位で 100000000）。それを超えなければ検証は通り、在庫と比べて判断する
+  run gizmoLimitIsInKilogramsTest =
+    init
+      .then(runReserveStock({ orderId: OrderIdText(1), lines: [line(GizmoStockCode(1), 100000000)] }))
+      .expect(outbox == [StockReservationFailed({ order: 1, shortProducts: [GizmoStockCode(1)] })])
+      .then(runReserveStock({ orderId: OrderIdText(2), lines: [line(GizmoStockCode(1), 100000001)] }))
+      .expect(rejectedBecauseOf("Quantity"))
 
   /// 注文 ID の形式が正しくなければ検証エラー
   run malformedOrderIdIsValidationErrorTest =
     init
       .then(runReserveStock({ orderId: MalformedOrderId, lines: [line(WidgetStockCode(1), 1)] }))
-      .expect(and { lastRun == Rejected({ fieldName: "OrderId" }), stock == INITIAL_STOCK, outbox == [] })
+      .expect(and { rejectedBecauseOf("OrderId"), stock == INITIAL_STOCK, outbox == [] })
 }
