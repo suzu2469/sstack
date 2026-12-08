@@ -19,7 +19,7 @@ status=0
 for agent in plugins/*/agents/*-reviewer.md; do
   plugin_dir="${agent%/agents/*}"
   name="$(basename "$agent" .md)"
-  skill_dir="$plugin_dir/skills/${name%er}"   # dmmf-ts-reviewer -> dmmf-ts-review
+  skill_dir="$plugin_dir/skills/${name%er}"   # sstack-ts-reviewer -> sstack-ts-review
   if [ ! -d "$skill_dir" ]; then
     echo "対応するレビュー用スキルがない: $agent -> $skill_dir" >&2
     status=1

@@ -15,10 +15,10 @@ cd "$(dirname "$0")/.."
 quint="${QUINT:-npx --yes @informalsystems/quint@0.35.0}"
 status=0
 
-base=plugins/dmmf-typescript/skills/dmmf-typescript/examples/order-taking/docs/workflows
+base=plugins/sstack-typescript/skills/sstack-typescript/examples/order-taking/docs/workflows
 for other in \
-  plugins/dmmf-fsharp/skills/dmmf-fsharp/examples/order-taking/docs/workflows \
-  plugins/dmmf-csharp/skills/dmmf-csharp/examples/order-taking/docs/workflows; do
+  plugins/sstack-fsharp/skills/sstack-fsharp/examples/order-taking/docs/workflows \
+  plugins/sstack-csharp/skills/sstack-csharp/examples/order-taking/docs/workflows; do
   if ! diff -r "${base}" "${other}" >/dev/null; then
     echo "お手本の docs/workflows がずれている: ${other}（${base} と同じにする）" >&2
     diff -r "${base}" "${other}" >&2 || true

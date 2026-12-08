@@ -1,12 +1,14 @@
-# dmmf-skills
+# sstack
 
-Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディングエージェント（Claude Code、Hermes Agent）に守らせるためのプラグイン集です。
+sstack は、Scott Wlaschin『Domain Modeling Made Functional』のエッセンスを取り込んだ独自のスキル集です。型より先にワークフローの文書と Quint の形式仕様を書いて開発者と1回だけ合意し、その後は確認を求めずに実装を最後まで書く、という流れと、ドメインのコードの書き方のルールを、コーディングエージェント（Claude Code、Hermes Agent）に守らせます。
+
+本の考え方（制約付きの型、選択肢を表す型、Result、ワークフローのパイプライン、純粋な中心と端の I/O）を土台にしていますが、ルールの範囲や設計の進め方は本から離れて独自に決めています（形式仕様での合意、コンテキストごとの3層、アウトボックスなど）。
 
 | プラグイン | 対象 | 中身 |
 |---|---|---|
-| [`dmmf-csharp`](plugins/dmmf-csharp) | C# 15（.NET 11、union 型） | ルールのスキル、`/dmmf-design`、`/dmmf-review`、`dmmf-reviewer` エージェント、`.cs` 編集後の簡易チェック |
-| [`dmmf-fsharp`](plugins/dmmf-fsharp) | F#（FsToolkit.ErrorHandling） | ルールのスキル、`/dmmf-fs-design`、`/dmmf-fs-review`、`dmmf-fs-reviewer` エージェント、`.fs` 編集後の簡易チェック |
-| [`dmmf-typescript`](plugins/dmmf-typescript) | TypeScript（ブランド型、自前の Result、ESLint、dependency-cruiser） | ルールのスキル、`/dmmf-ts-design`、`/dmmf-ts-review`、`dmmf-ts-reviewer` エージェント、`.ts` 編集後の簡易チェック |
+| [`sstack-csharp`](plugins/sstack-csharp) | C# 15（.NET 11、union 型） | ルールのスキル、`/sstack-cs-design`、`/sstack-cs-review`、`sstack-cs-reviewer` エージェント、`.cs` 編集後の簡易チェック |
+| [`sstack-fsharp`](plugins/sstack-fsharp) | F#（FsToolkit.ErrorHandling） | ルールのスキル、`/sstack-fs-design`、`/sstack-fs-review`、`sstack-fs-reviewer` エージェント、`.fs` 編集後の簡易チェック |
+| [`sstack-typescript`](plugins/sstack-typescript) | TypeScript（ブランド型、自前の Result、ESLint、dependency-cruiser） | ルールのスキル、`/sstack-ts-design`、`/sstack-ts-review`、`sstack-ts-reviewer` エージェント、`.ts` 編集後の簡易チェック |
 
 どれも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを、ワークフローの文書と形式仕様（Quint）つきで同梱しています。
 
@@ -18,13 +20,31 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディ�
 
 形式仕様の検査には Node.js が要ります（`npx @informalsystems/quint@0.35.0`。インストールは不要）。書き方は各プラグインの `references/formal-spec.md` にあります。
 
+## 旧名（dmmf-skills）からの移行
+
+リポジトリとスキルの名前を、dmmf-skills から sstack に変えました。本の流儀をそのまま守らせるものではなく、本のエッセンスを取り込んだ独自のスキル集になったためです。
+
+| 旧名 | 新しい名前 |
+|---|---|
+| リポジトリ `suzu2469/dmmf-skills` | `suzu2469/sstack`（GitHub が旧名からの転送を続けます） |
+| マーケットプレイス `dmmf-skills` | `sstack` |
+| プラグイン・ルールのスキル `dmmf-typescript` / `dmmf-fsharp` / `dmmf-csharp` | `sstack-typescript` / `sstack-fsharp` / `sstack-csharp` |
+| `/dmmf-ts-design`、`/dmmf-fs-design`、`/dmmf-design` | `/sstack-ts-design`、`/sstack-fs-design`、`/sstack-cs-design` |
+| `/dmmf-ts-review`、`/dmmf-fs-review`、`/dmmf-review` | `/sstack-ts-review`、`/sstack-fs-review`、`/sstack-cs-review` |
+| エージェント `dmmf-ts-reviewer`、`dmmf-fs-reviewer`、`dmmf-reviewer` | `sstack-ts-reviewer`、`sstack-fs-reviewer`、`sstack-cs-reviewer` |
+| フックの環境変数 `DMMF_*`、行末の `dmmf-ignore` | `SSTACK_*`、`sstack-ignore`（旧名もそのまま使えます） |
+
+- Claude Code: `/plugin marketplace remove dmmf-skills` で古いマーケットプレイスを外してから、下のインストールの手順で入れ直します。
+- Hermes Agent: clone の場所を変えたら（ghq なら `~/go/src/github.com/suzu2469/sstack`）、`skills.external_dirs` も合わせて直します。clone のリモートは `git remote set-url origin https://github.com/suzu2469/sstack.git` で新しい名前にします。
+- プロジェクトの `CLAUDE.md` や `AGENTS.md` に旧名のスキルやコマンドを書いていたら、新しい名前に直します。
+
 ## インストール（Claude Code）
 
 ```
-/plugin marketplace add suzu2469/dmmf-skills
-/plugin install dmmf-csharp@dmmf-skills
-/plugin install dmmf-fsharp@dmmf-skills
-/plugin install dmmf-typescript@dmmf-skills
+/plugin marketplace add suzu2469/sstack
+/plugin install sstack-csharp@sstack
+/plugin install sstack-fsharp@sstack
+/plugin install sstack-typescript@sstack
 ```
 
 使う言語のものだけ入れれば大丈夫です。private リポジトリなので、GitHub にアクセスできる環境（`gh auth login` 済みなど）で実行してください。
