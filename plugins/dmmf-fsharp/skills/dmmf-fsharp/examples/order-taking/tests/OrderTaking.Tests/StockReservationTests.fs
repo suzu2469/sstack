@@ -1,6 +1,7 @@
 module OrderTaking.Tests.StockReservationTests
 
 open Xunit
+open SharedKernel
 open Ordering.Domain.Common
 open Ordering.Domain.PlaceOrder
 open Ordering.Domain.ApplyStockReservation
@@ -34,13 +35,28 @@ let private reserveStockWith (saved: ResizeArray<StockLevel list * ReserveStockE
 let private reserveStock stock command =
     reserveStockWith (ResizeArray()) stock command |> Async.RunSynchronously
 
-let private reserveCommand (lines: (string * decimal) list) : ReserveStockCommand =
-    { ReserveStockCommand.OrderId = "ORDER-1"
+let private reserveCommandFor orderId (lines: (string * decimal) list) : ReserveStockCommand =
+    { ReserveStockCommand.OrderId = orderId
       Lines =
         lines
         |> List.map (fun (code, quantity) ->
             { UnvalidatedReservationLine.ProductCode = code
               Quantity = quantity }) }
+
+let private reserveCommand (lines: (string * decimal) list) : ReserveStockCommand = reserveCommandFor "ORDER-1" lines
+
+/// 検証エラーで終わり、その項目名を返す。何も保存していないことも確かめる
+let private rejectedField (saved: ResizeArray<StockLevel list * ReserveStockEvent>) result =
+    match result with
+    | Error(error: ValidationError) ->
+        Assert.Empty saved
+        error.FieldName
+    | other -> failwith $"検証エラーになるはずでした: %A{other}"
+
+let private levelsOf (levels: StockLevel list) =
+    levels |> List.map (fun level -> StockProductCode.value level.ProductCode, StockQuantity.value level.Quantity)
+
+// 「仕様:」のコメントは、同じ場合を書いた形式仕様（docs/workflows/reserve-stock.qnt）のシナリオ（run）。
 
 [<Fact>]
 let ``在庫が足りれば引き当てる`` () =
@@ -48,32 +64,123 @@ let ``在庫が足りれば引き当てる`` () =
     | Ok(StockReserved _) -> ()
     | other -> failwith $"引き当てるはずでした: %A{other}"
 
+// 仕様: enoughStockIsReservedTest
 [<Fact>]
 let ``引き当てたら_引き当て後の在庫とイベントを保存する`` () =
     let saved = ResizeArray()
 
-    reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "W1234", 4m ])
+    reserveStockWith saved [ "W1234", 10m; "G123", 100m ] (reserveCommand [ "W1234", 4m ])
     |> Async.RunSynchronously
     |> ignore
 
-    let levels, _ = Assert.Single saved
-    let level = Assert.Single levels
-    Assert.Equal(("W1234", 6m), (StockProductCode.value level.ProductCode, StockQuantity.value level.Quantity))
+    let levels, reserveEvent = Assert.Single saved
+    Assert.Equal<(string * decimal) list>([ "W1234", 6m ], levelsOf levels) // ほかの製品（G123）の在庫は書き込まない
 
-[<Fact>]
-let ``入力が不正なら何も保存しない`` () =
-    let saved = ResizeArray()
+    match reserveEvent with
+    | StockReserved(order, lines) ->
+        Assert.Equal("ORDER-1", OrderReference.value order)
 
-    match reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "X1", 1m ]) |> Async.RunSynchronously with
-    | Error _ -> Assert.Empty saved
-    | other -> failwith $"検証エラーになるはずでした: %A{other}"
+        Assert.Equal<(string * decimal) list>(
+            [ "W1234", 4m ],
+            lines
+            |> NonEmptyList.toList
+            |> List.map (fun line -> StockProductCode.value line.ProductCode, ReservationQuantity.value line.Quantity)
+        )
+    | other -> failwith $"StockReserved のはずでした: %A{other}"
 
+// 仕様: summedShortageReservesNothingTest
 [<Fact>]
 let ``同じ製品の数量は合計して判定し_足りなければ1つも引き当てない`` () =
-    match reserveStock [ "W1234", 10m; "G123", 100m ] (reserveCommand [ "W1234", 6m; "W1234", 6m; "G123", 1m ]) with
+    let saved = ResizeArray()
+
+    match
+        reserveStockWith saved [ "W1234", 10m; "G123", 100m ] (reserveCommand [ "W1234", 6m; "W1234", 6m; "G123", 1m ])
+        |> Async.RunSynchronously
+    with
     | Ok(StockReservationFailed(_, shortProducts)) ->
         Assert.Equal<string list>([ "W1234" ], shortProducts |> List.map StockProductCode.value)
+        let levels, _ = Assert.Single saved // StockReservationFailed だけを保存し、在庫数は書き込まない
+        Assert.Empty levels
     | other -> failwith $"引き当てに失敗するはずでした: %A{other}"
+
+// 仕様: unrecordedProductIsShortTest
+[<Fact>]
+let ``在庫に記録のない製品は在庫数0として読み_足りなかったになる`` () =
+    match reserveStock [ "W1234", 10m ] (reserveCommand [ "W0003", 1m ]) with
+    | Ok(StockReservationFailed(_, shortProducts)) ->
+        Assert.Equal<string list>([ "W0003" ], shortProducts |> List.map StockProductCode.value)
+    | other -> failwith $"引き当てに失敗するはずでした: %A{other}"
+
+// 仕様: malformedProductCodeSavesNothingTest
+[<Fact>]
+let ``製品コードの形式が不正なら検証エラーで_何も保存しない`` () =
+    let saved = ResizeArray()
+    let result = reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "X1", 1m ]) |> Async.RunSynchronously
+    Assert.Equal("ProductCode", rejectedField saved result)
+
+// 仕様: emptyCommandSavesNothingTest
+[<Fact>]
+let ``明細が1つもなければ検証エラーで_何も保存しない`` () =
+    let saved = ResizeArray()
+    let result = reserveStockWith saved [ "W1234", 10m ] (reserveCommand []) |> Async.RunSynchronously
+    Assert.Equal("Lines", rejectedField saved result)
+
+// 仕様: zeroQuantityLineSavesNothingTest
+[<Fact>]
+let ``数量が0の明細があれば検証エラーで_ほかの明細も引き当てない`` () =
+    let saved = ResizeArray()
+
+    let result =
+        reserveStockWith saved [ "W1234", 10m; "G123", 100m ] (reserveCommand [ "W1234", 4m; "G123", 0m ])
+        |> Async.RunSynchronously
+
+    Assert.Equal("Quantity", rejectedField saved result)
+
+[<Fact>]
+let ``数量が負の明細も検証エラー`` () =
+    let saved = ResizeArray()
+    let result = reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "W1234", -1m ]) |> Async.RunSynchronously
+    Assert.Equal("Quantity", rejectedField saved result)
+
+// 仕様: quantityOverLimitSavesNothingTest
+[<Fact>]
+let ``数量が1000000を超えたら検証エラーで_何も保存しない`` () =
+    let saved = ResizeArray()
+    let result = reserveStockWith saved [ "W1234", 10m ] (reserveCommand [ "W1234", 1000001m ]) |> Async.RunSynchronously
+    Assert.Equal("Quantity", rejectedField saved result)
+
+// 仕様: gizmoLimitIsInKilogramsTest
+[<Fact>]
+let ``ギズモの上限はkgで1000000_それを超えなければ検証を通り在庫と比べて判断する`` () =
+    match reserveStock [ "G123", 100m ] (reserveCommandFor "ORDER-1" [ "G123", 1000000m ]) with
+    | Ok(StockReservationFailed(_, shortProducts)) ->
+        Assert.Equal<string list>([ "G123" ], shortProducts |> List.map StockProductCode.value)
+    | other -> failwith $"在庫が足りなかったになるはずでした: %A{other}"
+
+    let saved = ResizeArray()
+
+    let result =
+        reserveStockWith saved [ "G123", 100m ] (reserveCommandFor "ORDER-2" [ "G123", 1000000.01m ])
+        |> Async.RunSynchronously
+
+    Assert.Equal("Quantity", rejectedField saved result)
+
+[<Fact>]
+let ``ギズモの005kgも引き当てられる`` () =
+    let saved = ResizeArray()
+
+    match reserveStockWith saved [ "G123", 100m ] (reserveCommand [ "G123", 0.05m ]) |> Async.RunSynchronously with
+    | Ok(StockReserved _) ->
+        let levels, _ = Assert.Single saved
+        Assert.Equal<(string * decimal) list>([ "G123", 99.95m ], levelsOf levels)
+    | other -> failwith $"引き当てるはずでした: %A{other}"
+
+// 仕様: malformedOrderIdIsValidationErrorTest
+[<Fact>]
+let ``注文IDの形式が不正なら検証エラー`` () =
+    let saved = ResizeArray()
+    let result = reserveStockWith saved [ "W1234", 10m ] (reserveCommandFor "" [ "W1234", 1m ]) |> Async.RunSynchronously
+    Assert.Equal("OrderId", rejectedField saved result)
 
 // ---- 注文: ApplyStockReservation ----
 

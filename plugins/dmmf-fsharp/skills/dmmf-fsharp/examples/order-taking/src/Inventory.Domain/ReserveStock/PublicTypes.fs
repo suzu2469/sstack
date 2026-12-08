@@ -23,10 +23,11 @@ type ReserveStockCommand =
 // ---- 出力: イベント ----
 type ReservationLine =
     { ProductCode: StockProductCode
-      Quantity: StockQuantity }
+      Quantity: ReservationQuantity }
 
+/// 引き当てた（明細は1つ以上）/ 在庫が足りなかった（足りなかった製品は1つ以上）
 type ReserveStockEvent =
-    | StockReserved of order: OrderReference * lines: ReservationLine list
+    | StockReserved of order: OrderReference * lines: NonEmptyList<ReservationLine>
     | StockReservationFailed of order: OrderReference * shortProducts: StockProductCode list
 
 /// ある製品の在庫数

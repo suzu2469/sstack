@@ -17,7 +17,8 @@ type internal ValidatedOrder =
       CustomerInfo: CustomerInfo
       ShippingAddress: Address
       BillingAddress: Address
-      Lines: ValidatedOrderLine list }
+      /// 1つ以上（ルール3: 明細のない注文は型で作れない。validateOrder の ensureLines が作る）
+      Lines: NonEmptyList<ValidatedOrderLine> }
 
 // ルール5: 各ステップも関数の型として先に宣言する
 

@@ -1,4 +1,4 @@
-/// Authorize → Validate → EnsureUnique → Save → ProductRegistered
+/// Authorize → Validate → EnsureUnique → Save（製品コードがまだ登録されていないときだけ追加）→ ProductRegistered
 module Catalog.Domain.RegisterProduct.Implementation
 
 open FsToolkit.ErrorHandling
@@ -30,12 +30,21 @@ let private ensureUnique (productCodeExists: ProductCodeExists) code : Result<un
     else
         Ok()
 
+// 業務ルール: 登録した製品は上書きしない。ステップ3を通った後で、同時に進んだ登録が先に保存していたら、
+// ステップ3と同じ「登録済みの製品コード」で終わる（何も保存していないので、イベントも出さない）
+let private ensureAdded code (saved: SaveProductResult) : Result<unit, RegisterProductError> =
+    match saved with
+    | SaveProductResult.Added -> Ok()
+    | SaveProductResult.AlreadyRegistered ->
+        Error(RegisterProductError.DuplicateProductCode(CatalogProductCode.value code))
+
 let registerProduct (productCodeExists: ProductCodeExists) (saveProduct: SaveProduct) : RegisterProductWorkflow =
     fun command ->
         asyncResult {
             do! authorize command.Actor
             let! product = validateProduct command.Product |> Result.mapError RegisterProductError.Validation
             do! ensureUnique productCodeExists product.Code
-            do! saveProduct product |> Async.map Ok
+            let! saved = saveProduct product |> Async.map Ok
+            do! ensureAdded product.Code saved
             return { ProductRegistered.Product = product }
         }

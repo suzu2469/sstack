@@ -21,7 +21,7 @@ let toContract (domainEvent: PlaceOrderEvent) : OrderingEventDto =
             box
                 { OrderPlacedDto.OrderId = OrderId.value order.OrderId
                   AmountToBill = BillingAmount.value order.AmountToBill
-                  Lines = order.Lines |> List.map toLineDto |> List.toArray } }
+                  Lines = order.Lines |> NonEmptyList.toList |> List.map toLineDto |> List.toArray } }
     | BillableOrderPlaced billable ->
         { Type = "BillableOrderPlaced"
           Data =

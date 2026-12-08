@@ -53,9 +53,10 @@ module Money =
 
     let sum amounts = Money(amounts |> List.sumBy value)
 
-    /// この金額の percent %（0〜100 に丸める）
+    /// この金額の percent %（percent は 0〜100 に丸める）。0.01 未満は切り捨てる（業務ルール）。
+    /// decimal で計算するので浮動小数点の誤差は出ない（例: 1004.50 の 5% = 50.225 → 50.22、1234.56 の 5% = 61.728 → 61.72）
     let percent (percent: int) (Money v) =
-        Money(System.Decimal.Round(v * decimal (max 0 (min 100 percent)) / 100m, 2))
+        Money(System.Decimal.Floor(v * decimal (max 0 (min 100 percent))) / 100m)
 
     /// 差し引き（0未満にはならない）
     let minus (Money other) (Money v) = Money(max 0m (v - other))

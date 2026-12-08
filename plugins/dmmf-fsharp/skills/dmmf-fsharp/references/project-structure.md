@@ -9,7 +9,7 @@
 ```
 src/
   Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない。ルール15）
-  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
+  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType、NonEmptyList）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO など）
   Ordering.Domain/           注文の型とワークフロー（読み込み → 判断 → 保存まで。I/O は依存の関数を通す）
   Ordering.Infrastructure/   依存の実装（OrderStorage など）、腐敗防止層、DTO の変換、組み立て、エンドポイント

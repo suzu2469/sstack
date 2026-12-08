@@ -15,5 +15,12 @@ let loadProduct (store: ProductStore) : LoadProduct =
 let productCodeExists (store: ProductStore) : ProductCodeExists =
     fun productCode -> store.TryFind(CatalogProductCode.value productCode) |> Option.isSome
 
+/// 製品コードがまだ登録されていないときだけ追加する。確かめることと追加することは、ストアの1回の呼び出し（TryAdd）で行う
 let saveProduct (store: ProductStore) : SaveProduct =
-    fun product -> async { store.Save(ProductMapping.toRecord product) }
+    fun product ->
+        async {
+            if store.TryAdd(ProductMapping.toRecord product) then
+                return SaveProductResult.Added
+            else
+                return SaveProductResult.AlreadyRegistered
+        }

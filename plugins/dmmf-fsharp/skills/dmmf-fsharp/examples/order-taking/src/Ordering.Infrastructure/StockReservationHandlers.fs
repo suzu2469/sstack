@@ -17,17 +17,23 @@ let private receive
     (log: string -> unit)
     (messageId: Guid)
     (outcome: StockReservationOutcome)
-    : Async<unit> =
-    database.Transaction(fun tx ->
-        Inbox.receiveOnce tx.Inbox messageId (fun () ->
-            async {
-                match! applyStockReservationIn tx outcome with
-                | Ok _ -> ()
-                | Error error ->
-                    // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。
-                    // 例外（インフラの障害）だけがトランザクションごと取り消され、もう一度配信される。
-                    log $"在庫の引き当て結果を反映しませんでした: %A{error}"
-            }))
+    : Async<HandlerOutcome> =
+    async {
+        do!
+            database.Transaction(fun tx ->
+                Inbox.receiveOnce tx.Inbox messageId (fun () ->
+                    async {
+                        match! applyStockReservationIn tx outcome with
+                        | Ok _ -> ()
+                        | Error error ->
+                            // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。
+                            // 例外（インフラの障害）だけがトランザクションごと取り消され、もう一度配信される。
+                            log $"在庫の引き当て結果を反映しませんでした: %A{error}"
+                    }))
+
+        // 処理済みの記録があるので、もう一度届いても捨てる。送り直しを頼むことはない
+        return HandlerOutcome.Handled
+    }
 
 let create
     (database: OrderingDatabase)

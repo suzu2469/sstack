@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="NonEmptyListTests.fs" />
     <Compile Include="PlaceOrderTests.fs" />
     <Compile Include="CatalogTests.fs" />
     <Compile Include="StockReservationTests.fs" />

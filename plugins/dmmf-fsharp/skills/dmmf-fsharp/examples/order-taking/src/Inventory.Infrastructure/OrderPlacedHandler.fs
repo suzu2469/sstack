@@ -21,13 +21,19 @@ type ReserveStockIn = InventoryTransaction -> ReserveStockWorkflow
 
 let create (database: InventoryDatabase) (reserveStockIn: ReserveStockIn) (log: string -> unit) : MessageHandler =
     MessageHandler.forEvent<OrderPlacedDto> (fun messageId orderPlaced ->
-        database.Transaction(fun tx ->
-            Inbox.receiveOnce tx.Inbox messageId (fun () ->
-                async {
-                    match! reserveStockIn tx (toCommand orderPlaced) with
-                    | Ok _ -> ()
-                    | Error error ->
-                        // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す
-                        //（本番ではデッドレターに送って調査する）。例外だけがトランザクションごと取り消され、もう一度配信される。
-                        log $"引き当てできない注文データです: {orderPlaced.OrderId} %A{error}"
-                })))
+        async {
+            do!
+                database.Transaction(fun tx ->
+                    Inbox.receiveOnce tx.Inbox messageId (fun () ->
+                        async {
+                            match! reserveStockIn tx (toCommand orderPlaced) with
+                            | Ok _ -> ()
+                            | Error error ->
+                                // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す
+                                //（本番ではデッドレターに送って調査する）。例外だけがトランザクションごと取り消され、もう一度配信される。
+                                log $"引き当てできない注文データです: {orderPlaced.OrderId} %A{error}"
+                        }))
+
+            // 処理済みの記録があるので、もう一度届いた OrderPlaced（確認メールの送り直しなど）は捨てる。送り直しを頼むことはない
+            return HandlerOutcome.Handled
+        })

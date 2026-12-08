@@ -32,6 +32,7 @@ POST /orders
   ── OrderPlaced（自分のコンテキストにも届く）──▶ AcknowledgeOrder（ワークフロー。トランザクションで包まない）
                                                    注文を読む → 送ったか確かめる → 確認メールを送る →
                                                    saveAcknowledgment（送った記録・OrderAcknowledgmentSent）
+                                                   送信サービスが受け付けなければ、何も保存せず「あとで送り直す」
                          ── OrderPlaced ──▶     OrderPlacedHandler
                                                 ┌ 1つのトランザクション ─────────────┐
                                                 │ 処理済みなら何もしない（receiveOnce）│
@@ -84,13 +85,18 @@ let savePlacedOrder (database: OrderingDatabase) : SavePlacedOrder =
 ```fsharp
 // Inventory.Infrastructure/OrderPlacedHandler.fs — 変換・トランザクション・重複の除外・呼び出しだけ
 MessageHandler.forEvent<OrderPlacedDto> (fun messageId orderPlaced ->
-    database.Transaction(fun tx ->
-        Inbox.receiveOnce tx.Inbox messageId (fun () ->
-            async {
-                match! reserveStockIn tx (toCommand orderPlaced) with   // 腐敗防止層で在庫の言葉に変換してから
-                | Ok _ -> ()
-                | Error error -> log $"..."   // ドメインのエラーは処理済みにして記録だけ。例外なら全部取り消されて再配信
-            })))
+    async {
+        do!
+            database.Transaction(fun tx ->
+                Inbox.receiveOnce tx.Inbox messageId (fun () ->
+                    async {
+                        match! reserveStockIn tx (toCommand orderPlaced) with   // 腐敗防止層で在庫の言葉に変換してから
+                        | Ok _ -> ()
+                        | Error error -> log $"..."   // ドメインのエラーは処理済みにして記録だけ。例外なら全部取り消されて再配信
+                    }))
+
+        return HandlerOutcome.Handled   // 処理済みの記録があるので、もう一度届いても捨てる。送り直しは頼まない
+    })
 
 // Inventory.Infrastructure/InventoryModule.fs — トランザクションごとに依存を部分適用してワークフローを組み立てる
 let reserveStockIn: OrderPlacedHandler.ReserveStockIn =
@@ -105,13 +111,15 @@ let reserveStockIn: OrderPlacedHandler.ReserveStockIn =
 - コミットの後、アウトボックスの配信がそのイベントを別の小さなワークフロー（`AcknowledgeOrder`）に届ける。受け取る側は自分のコンテキストでもよい。
 - 同じワークフローで保存の後に続けて呼ぶと、ハンドラーがワークフロー全体をトランザクションで包む場合はコミットの前に実行されてしまう。コミット直後に落ちれば実行されず、失敗しても送り直されない。
 - 外部への副作用を含むワークフローはトランザクションで包まない（`AcknowledgmentHandler.fs`）。2回目の実行は `Inbox.receiveOnce` ではなく、業務の記録（この注文に確認メールを送ったか）で防ぐ。送信と記録の間で落ちれば2回送られうるので、必要なら送信サービスの冪等キー（注文 ID など）を使う。
+- 送信サービスが受け付けなかったとき（`NotSent`）は、ワークフローは何も保存せずに終わり、ハンドラーが「あとで送り直す」（`HandlerOutcome.RetryLater`）と答える。例外にはしない。`OutboxRelay` は、受け取るハンドラーがすべて処理し終え、どれも送り直しを頼まなかったメッセージだけを配信済みにするので、`OrderPlaced` は配信済みにならず、次の配信でもう一度届く。送り直しを待つメッセージがあっても、その後ろのメッセージの配信は止めない。送り直しを待つメッセージは配信済みの数に入れないので、「新しいイベントがなくなるまで繰り返す」配信（`dispatchAll`）も止まる。
+- もう一度届いた `OrderPlaced` は在庫の引き当てにも届くが、そちらは処理済みのメッセージの記録で捨てる（在庫は1回しか減らない）。
 - 本の「長く続くワークフローは、外の世界を待つところで分け、イベントでつなぐ」に当たる。本の PlaceOrder は確認メールの送信まで含むが、注文を保存しない例なので、この問題は扱っていない。
 
 ### 本番に持っていくとき
 
 - お手本の `Transaction` は、本番では DB のトランザクション（`DbTransaction`、Dapper や SqlHydra など）に置き換える。トランザクション（接続とトランザクションのオブジェクト）を依存の実装に渡す形は同じ。アウトボックスと処理済みメッセージは、そのコンテキストの DB のテーブルにし、状態の保存と同じトランザクションで書き込む。
 - `OutboxRelay` は、本番ではメッセージブローカー（Azure Service Bus、RabbitMQ など）に送る形にしてよい。その場合も「アウトボックスに記録 → コミット後に送信」の形は変えない。
-- 配信の失敗が続くメッセージや、ドメインのエラーで処理できなかったメッセージは、デッドレターに移して調査する。
+- 配信の失敗が続くメッセージ、送り直しを頼まれ続けるメッセージ、ドメインのエラーで処理できなかったメッセージは、デッドレターに移して調査する。送り直す回数の上限と間隔は、本番で決める（お手本では決めていない）。
 
 ## ② プロセス層で1つのトランザクションにまとめる（例外）
 
@@ -174,3 +182,4 @@ DB やサービスが分かれていて、1つのトランザクションにで�
   - 同じイベントを2回配信しても、在庫は1回しか減らない
   - ワークフローの保存で障害が起きたら、処理済みの記録も取り消され、もう一度配信される
   - 確認メールはコミットの後に1回だけ送られ、OrderPlaced がもう一度届いても2回目は送られない
+  - 送信サービスが確認メールを受け付けなければ、OrderPlaced は配信済みにならず、次の配信で送り直す（在庫は1回しか減らず、後ろのメッセージは同じ回に配信される）

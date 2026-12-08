@@ -19,7 +19,7 @@ dotnet run --project src/Host
 ```
 src/
   Messaging/                 アウトボックスと配信の技術的な部品（業務の概念は置かない）
-  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
+  SharedKernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType、NonEmptyList）
   Ordering.Contracts/        注文が外に公開する契約（イベントの DTO）
   Ordering.Domain/           注文の型とワークフロー（アプリケーションの振る舞いはここだけ。I/O は依存の関数を通す）
   Ordering.Infrastructure/   依存の実装（保存・外部サービス）、カタログへの腐敗防止層、DTO の変換、組み立て、エンドポイント
@@ -73,6 +73,7 @@ tests/
 | `src/Ordering.Infrastructure/OrderFormDto.fs`、`EventMapping.fs` | HTTP の入力 DTO と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
 | `src/Catalog.Contracts/CatalogQueries.fs` | カタログの公開契約（`ProductSummary`、`CatalogQueries`） | 12 |
 | `src/SharedKernel/Validation.fs` | `ValidationError` と、制約付きの型を作るヘルパー | 1, 13 |
+| `src/SharedKernel/NonEmptyList.fs` | 1つ以上の要素を持つリスト（明細は1つ以上、を型で表す。注文・引き当て・見積もりの明細で使う） | 3, 13 |
 | `src/Catalog.Domain/Common/ProductAccessPolicy.fs` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
 | `src/Catalog.Domain/RegisterProduct/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
 | `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
@@ -84,19 +85,19 @@ tests/
 | `src/Ordering.Domain/ApplyStockReservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
 | `src/Ordering.Infrastructure/OrderingDatabase.fs` | 注文の DB の代わり（`Transaction` の中の書き込みを、すべて反映するか何も反映しないか） | 15 |
 | `src/Ordering.Domain/AcknowledgeOrder/` | 確認メールを送るワークフロー。注文の保存とは別のワークフローにし、OrderPlaced を受けて動く。送ったかどうかの記録で2回目を防ぐ | 7, 15 |
-| `src/Ordering.Infrastructure/AcknowledgmentHandler.fs` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない） | 7, 15 |
+| `src/Ordering.Infrastructure/AcknowledgmentHandler.fs` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない。送信サービスが受け付けなければ「あとで送り直す」と答える） | 7, 15 |
 | `src/Ordering.Infrastructure/OrderStorage.fs` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
 | `src/Ordering.Infrastructure/StockReservationHandlers.fs`、`InventoryAdapter.fs` | 在庫のイベントの受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
 | `src/Inventory.Domain/ReserveStock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
 | `src/Inventory.Infrastructure/StockStorage.fs` | 在庫の読み込み・保存の依存の実装 | 7 |
 | `src/Inventory.Infrastructure/OrderPlacedHandler.fs` | 注文の OrderPlaced の受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
-| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`）、ハンドラー、重複の除外（`Inbox.receiveOnce`） | 15 |
+| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`。受け取るハンドラーがすべて処理し終えたメッセージだけを配信済みにし、`HandlerOutcome.RetryLater` と答えたメッセージは次の配信でもう一度届ける）、ハンドラー、重複の除外（`Inbox.receiveOnce`） | 15 |
 | `src/Host/Program.fs` | 各コンテキストを組み立ててエンドポイントを登録するだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.fs` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/OrderTaking.Tests/CatalogTests.fs` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/OrderTaking.Tests/StockReservationTests.fs` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
 | `tests/OrderTaking.Tests/AcknowledgeOrderTests.fs` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録しない） | 7 |
-| `tests/OrderTaking.Tests/CrossContextFlowTests.fs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等）のテスト | 15 |
+| `tests/OrderTaking.Tests/CrossContextFlowTests.fs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等、受け付けられなかった確認メールの送り直し）のテスト | 15 |
 | `tests/OrderTaking.Tests/ArchitectureTests.fs` | 依存の向きの検査 | 7, 12, 14 |
 
 ## 書き方の約束
@@ -108,5 +109,5 @@ tests/
 
 ## 注意
 
-- 作成時の環境に .NET SDK がなかったため、**コンパイルとテストは未実行**です。最初に `dotnet test` を通してください。
+- `dotnet test tests/OrderTaking.Tests` と `dotnet build src/Host` が .NET 11 SDK（Docker の `mcr.microsoft.com/dotnet/sdk:11.0`）で通ることを確認しています。
 - NuGet パッケージのバージョンは作成時点のものです。必要に応じて更新してください。

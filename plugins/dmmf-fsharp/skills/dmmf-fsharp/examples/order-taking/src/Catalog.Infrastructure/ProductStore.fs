@@ -29,4 +29,8 @@ type ProductStore() =
     member _.All() : ProductRecord list =
         products.Values |> Seq.sortBy (fun p -> p.ProductCode) |> List.ofSeq
 
-    member _.Save(product: ProductRecord) = products[product.ProductCode] <- product
+    /// 製品コードがまだなければ追加して true、登録済みなら何も変えずに false を返す（上書きしない）。
+    /// 確かめることと追加することを1回の呼び出しで行うので、間に別の登録が入らない（ConcurrentDictionary.TryAdd）。
+    /// 本番の DB では、製品コードを主キー（一意制約）にして INSERT し、一意制約の違反を「登録済み」として返す。
+    /// 一意制約は分離レベルに関係なく守られる（register-product.md の「決めたこと」）。
+    member _.TryAdd(product: ProductRecord) : bool = products.TryAdd(product.ProductCode, product)

@@ -81,6 +81,13 @@ let private toValidatedOrderLine
               Quantity = quantity }
     }
 
+// 明細が1つもない注文は検証エラー（受け付けると、在庫の引き当てが検証エラーになり、注文が引き当て待ちのまま残る）。
+// 1つ以上あれば、ここで NonEmptyList にする（この後のステップは、明細が空の場合を考えなくてよい）
+let private ensureLines (lines: UnvalidatedOrderLine list) : Result<NonEmptyList<UnvalidatedOrderLine>, ValidationError> =
+    lines
+    |> NonEmptyList.ofList
+    |> Result.requireSome { FieldName = "Lines"; Message = "注文の明細を1つ以上指定してください" }
+
 let internal validateOrder: ValidateOrder =
     fun checkProductCodeExists checkAddressExists order ->
         asyncResult {
@@ -88,10 +95,11 @@ let internal validateOrder: ValidateOrder =
             let! customerInfo = toCustomerInfo order.CustomerInfo
             let! shippingAddress = toValidatedAddress checkAddressExists order.ShippingAddress
             let! billingAddress = toValidatedAddress checkAddressExists order.BillingAddress
+            let! unvalidatedLines = ensureLines order.Lines
 
             let! lines =
-                order.Lines
-                |> List.traverseResultM (toValidatedOrderLine checkProductCodeExists)
+                unvalidatedLines
+                |> NonEmptyList.traverseResultM (toValidatedOrderLine checkProductCodeExists)
 
             return
                 { ValidatedOrder.OrderId = orderId
@@ -128,11 +136,12 @@ let private priceOrderLine
 let internal priceOrder: PriceOrder =
     fun getProductPrice order ->
         result {
-            let! lines = order.Lines |> List.traverseResultM (priceOrderLine getProductPrice)
+            let! lines = order.Lines |> NonEmptyList.traverseResultM (priceOrderLine getProductPrice)
 
             let! amountToBill =
                 lines
-                |> List.map (fun line -> line.LinePrice)
+                |> NonEmptyList.map (fun line -> line.LinePrice)
+                |> NonEmptyList.toList
                 |> BillingAmount.sumPrices
                 |> Result.mapError toPricingError
 

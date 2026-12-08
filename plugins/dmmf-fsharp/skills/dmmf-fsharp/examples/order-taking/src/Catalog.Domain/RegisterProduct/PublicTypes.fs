@@ -35,8 +35,17 @@ type RegisterProductError =
 // ---- 依存（I/O） ----
 type ProductCodeExists = CatalogProductCode -> bool
 
-/// 登録した製品を保存する
-type SaveProduct = Product -> Async<unit>
+/// 製品を保存した結果
+[<RequireQualifiedAccess>]
+type SaveProductResult =
+    /// 追加した
+    | Added
+    /// 製品コードがもう登録されていたので、何も保存しなかった（ステップ3の後に、同時に進んだ登録が先に保存した）
+    | AlreadyRegistered
+
+/// 製品を保存する。製品コードがまだ登録されていないときだけ追加し、登録済みなら上書きせずにそう答える。
+/// 確かめることと追加することは、1回の操作で行う（Infrastructure が DB の主キー・一意制約で実装する）
+type SaveProduct = Product -> Async<SaveProductResult>
 
 // ---- ワークフロー本体 ----
 // 読み込み（重複の確認）→ 判断 → 保存 までをワークフローが行う（ルール7）

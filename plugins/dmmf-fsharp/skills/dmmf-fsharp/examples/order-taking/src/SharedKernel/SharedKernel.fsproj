@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <Compile Include="Validation.fs" />
+    <Compile Include="NonEmptyList.fs" />
   </ItemGroup>
 
 </Project>

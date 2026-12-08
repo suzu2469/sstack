@@ -21,17 +21,26 @@ type OutboxSource =
     { GetPending: unit -> OutboxMessage list
       MarkDispatched: Guid -> unit }
 
+/// ハンドラーの答え。インフラの障害（例外）とは別に、「今は処理できないので、あとでもう一度届けてほしい」を返せる。
+/// OutboxRelay は、受け取るハンドラーがすべて Handled と答えたメッセージだけを配信済みにする。
+[<RequireQualifiedAccess>]
+type HandlerOutcome =
+    /// 処理し終えた（処理済みとして捨てた場合や、ドメインのエラーを記録だけした場合も含む）
+    | Handled
+    /// あとで送り直してほしい（送信サービスが受け付けなかったなど）。メッセージは配信済みにならず、次の配信でもう一度届く
+    | RetryLater
+
 /// イベントハンドラー。同じメッセージが2回以上届くことがある（少なくとも1回の配信）ので、
 /// 実装は冪等にする（Inbox.receiveOnce を使い、処理済みのメッセージ ID を、状態の保存と同じトランザクションで記録する）。
 /// ハンドラーに書くのは、腐敗防止層での変換・トランザクションの開始・ワークフローの呼び出しだけ。業務の判断はワークフローに置く。
 type MessageHandler =
     { CanHandle: obj -> bool
-      Handle: OutboxMessage -> Async<unit> }
+      Handle: OutboxMessage -> Async<HandlerOutcome> }
 
 module MessageHandler =
 
     /// 特定のイベント DTO を受け取るハンドラーを作る。handle には メッセージ ID とイベントが渡される
-    let forEvent<'TEvent> (handle: Guid -> 'TEvent -> Async<unit>) : MessageHandler =
+    let forEvent<'TEvent> (handle: Guid -> 'TEvent -> Async<HandlerOutcome>) : MessageHandler =
         { CanHandle = fun payload -> payload :? 'TEvent
           Handle = fun message -> handle message.Id (message.Payload :?> 'TEvent) }
 

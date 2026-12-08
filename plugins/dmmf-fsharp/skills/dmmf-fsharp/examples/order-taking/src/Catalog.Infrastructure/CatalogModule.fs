@@ -108,13 +108,12 @@ let mapEndpoints (catalog: CatalogServices) (app: IEndpointRouteBuilder) : IEndp
     )
     |> ignore
 
-    // クエリのワークフロー: 状態は変えないが、検証・可視性・割引のルールがある
+    // クエリのワークフロー: 状態は変えないが、検証・見積もれる製品か・割引のルールがある。
+    // 見積もりは誰が頼んでも同じなので、操作している人（Actor）は渡さない
     app.MapPost(
         "/products/quote",
-        Func<QuoteRequest, HttpRequest, IResult>(fun body request ->
-            let query =
-                { QuotePriceQuery.Actor = ActorResolver.fromRequest request
-                  Lines = CatalogHttpDtos.toUnvalidatedLines body }
+        Func<QuoteRequest, IResult>(fun body ->
+            let query = { QuotePriceQuery.Lines = CatalogHttpDtos.toUnvalidatedLines body }
 
             match catalog.QuotePrice query with
             | Ok quote -> Results.Ok(CatalogHttpDtos.fromQuote quote)

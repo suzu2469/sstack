@@ -1,5 +1,7 @@
 namespace Ordering.Domain.Common
 
+open SharedKernel
+
 // 注文のライフサイクル（ルール4: 状態ごとに別の型）。
 // PlaceOrder と ApplyStockReservation の2つのワークフローで使うので、Common に置いている（ルール13）。
 //
@@ -24,7 +26,8 @@ type PricedOrder =
       ShippingAddress: Address
       BillingAddress: Address
       AmountToBill: BillingAmount
-      Lines: PricedOrderLine list }
+      /// 1つ以上（ルール3: 明細のない注文は型で作れない）
+      Lines: NonEmptyList<PricedOrderLine> }
 
 // ---- 注文の状態 ----
 type OrderState =

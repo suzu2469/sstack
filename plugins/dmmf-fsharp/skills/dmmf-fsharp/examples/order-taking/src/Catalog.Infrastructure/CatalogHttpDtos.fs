@@ -1,5 +1,6 @@
 namespace Catalog.Infrastructure
 
+open SharedKernel
 open Catalog.Domain.Common
 open Catalog.Domain.RegisterProduct
 open Catalog.Domain.QuotePrice
@@ -72,6 +73,7 @@ module CatalogHttpDtos =
     let fromQuote (quote: PriceQuote) : PriceQuoteDto =
         { PriceQuoteDto.Lines =
             quote.Lines
+            |> NonEmptyList.toList
             |> List.map (fun line ->
                 { QuoteLineDto.ProductCode = CatalogProductCode.value line.ProductCode
                   Name = ProductName.value line.Name

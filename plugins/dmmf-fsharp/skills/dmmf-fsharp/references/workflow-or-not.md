@@ -40,7 +40,8 @@ fun command ->
         do! authorize command.Actor                                          // 業務上の権限
         let! product = validateProduct command.Product |> Result.mapError RegisterProductError.Validation
         do! ensureUnique productCodeExists product.Code                      // 周辺のデータから見た判定
-        do! saveProduct product |> Async.map Ok                              // 保存もワークフローの中で
+        let! saved = saveProduct product |> Async.map Ok                     // 保存もワークフローの中で（未登録のときだけ追加）
+        do! ensureAdded product.Code saved                                   // 同時に進んだ登録に先を越されたら重複で終わる
         return { ProductRegistered.Product = product }                       // イベントを返す
     }
 ```
@@ -56,8 +57,9 @@ fun command ->
 クエリのワークフローの形は、コマンドとほぼ同じ。違いは、出力がイベントではなく読み取りの結果であることと、状態を変えないこと。
 
 ```fsharp
-// Catalog.Domain/QuotePrice — クエリだが、検証・可視性・割引のルールがあるのでワークフロー
-type QuotePriceQuery = { Actor: Actor; Lines: UnvalidatedQuoteLine list }
+// Catalog.Domain/QuotePrice — クエリだが、検証・見積もれる製品か・割引のルールがあるのでワークフロー
+// 見積もりは誰が頼んでも同じなので、入力に操作する人（Actor）を含めない
+type QuotePriceQuery = { Lines: UnvalidatedQuoteLine list }
 
 [<RequireQualifiedAccess>]
 type QuotePriceError =
@@ -69,9 +71,9 @@ type QuotePriceWorkflow = QuotePriceQuery -> Result<PriceQuote, QuotePriceError>
 
 fun query ->
     result {
-        do! ensureNotEmpty query.Lines
-        let! lines = query.Lines |> List.traverseResultM (priceLine findProduct query.Actor)
-        return createQuote lines   // 小計が 1000 以上なら 5% 引き
+        let! unvalidatedLines = ensureNotEmpty query.Lines   // 空なら検証エラー。1つ以上なら NonEmptyList（ルール3）
+        let! lines = unvalidatedLines |> NonEmptyList.traverseResultM (priceLine findProduct)   // 公開中の製品だけ（isOrderable）
+        return createQuote lines   // 小計が 1000 以上なら 5% 引き（0.01 未満は切り捨て）
     }
 ```
 

@@ -28,7 +28,12 @@ type OrderingServices =
 
 /// 合成ルート（ルール7）: ワークフローに依存（I/O）を部分適用して組み立てる。
 /// 他のコンテキストからは Contracts の形（CatalogQueries）だけを受け取る（ルール12）。
-let compose (catalog: CatalogQueries) (log: string -> unit) : OrderingServices =
+/// メールの送信サービスは外から渡す（Host は FakeEmailService.send を渡す。テストでは受け付けない送信サービスも渡せる）。
+let compose
+    (catalog: CatalogQueries)
+    (sendAcknowledgment: Ordering.Domain.AcknowledgeOrder.SendOrderAcknowledgment)
+    (log: string -> unit)
+    : OrderingServices =
     let database = OrderingDatabase() // 本番では DB 接続
 
     let placeOrder =
@@ -45,7 +50,7 @@ let compose (catalog: CatalogQueries) (log: string -> unit) : OrderingServices =
             (OrderStorage.wasAcknowledged database)
             (fun order ->
                 Ordering.Domain.AcknowledgeOrder.HtmlString $"<p>ご注文 {OrderId.value order.OrderId} を承りました。</p>")
-            FakeEmailService.send
+            sendAcknowledgment
             (OrderStorage.saveAcknowledgment database)
 
     // 読み込みから保存までを1つのトランザクションにするため、トランザクションごとに依存を渡して組み立てる
@@ -62,6 +67,7 @@ let compose (catalog: CatalogQueries) (log: string -> unit) : OrderingServices =
       Outbox = database.Outbox
       Handlers =
         StockReservationHandlers.create database applyStockReservationIn log
+        // 送信サービスが受け付けなかったら「あとで送り直す」と答え、OrderPlaced は配信済みにならない
         @ [ AcknowledgmentHandler.create acknowledgeOrder log ] }
 
 let mapEndpoints (ordering: OrderingServices) (app: IEndpointRouteBuilder) : IEndpointRouteBuilder =
