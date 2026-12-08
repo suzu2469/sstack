@@ -1,6 +1,8 @@
 // 純粋なライブラリ（F# の Result と FsToolkit.ErrorHandling に当たるもの）。
 // 業務の概念は置かない。どの層から使ってもよい。
 
+import type { NonEmptyArray } from "./non-empty-array";
+
 export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
@@ -40,6 +42,20 @@ export const traverse = <T, U, E>(
     },
     ok([]),
   );
+
+/** 1つ以上の要素を持つ配列の traverse。結果も1つ以上の要素を持つ配列になる。最初のエラーで止まる */
+export const traverseNonEmpty = <T, U, E>(
+  items: NonEmptyArray<T>,
+  f: (item: T) => Result<U, E>,
+): Result<NonEmptyArray<U>, E> => {
+  const [first, ...rest] = items;
+  const head = f(first);
+  if (!head.ok) return head;
+  const tail = traverse(rest, f);
+  if (!tail.ok) return tail;
+  const all: NonEmptyArray<U> = [head.value, ...tail.value];
+  return ok(all);
+};
 
 /** Promise<Result> を返す関数版の traverse。前から順に実行し、最初のエラーで止まる */
 export const traverseAsync = async <T, U, E>(

@@ -28,7 +28,16 @@ export class ProductStore {
     return [...this.products.values()].sort((a, b) => a.productCode.localeCompare(b.productCode));
   }
 
-  save(product: ProductRecord): void {
+  /**
+   * 製品コードがまだ登録されていないときだけ追加する。追加したら true、登録済みなら何も変えずに false。
+   * 確かめることと追加することを1回の同期の呼び出しで行うので、その間に別の登録は入れない（登録済みの製品を上書きしない）。
+   * 本番の DB では、製品コードを主キー（一意制約）にして INSERT し、一意制約の違反（または ON CONFLICT DO NOTHING で
+   * 追加した行が0件）なら false にする。一意制約は分離レベルに関係なく守られる。先に SELECT で確かめてから
+   * INSERT / UPSERT する書き方にはしない（確かめてから書くまでの間に、別の登録が入れる）。
+   */
+  insertIfAbsent(product: ProductRecord): boolean {
+    if (this.products.has(product.productCode)) return false;
     this.products.set(product.productCode, product);
+    return true;
   }
 }

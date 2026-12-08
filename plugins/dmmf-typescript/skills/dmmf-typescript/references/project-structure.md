@@ -8,7 +8,7 @@
 
 ```
 src/
-  lib/                        純粋なライブラリ（Result、Brand）。業務の概念は置かない
+  lib/                        純粋なライブラリ（Result、Brand、NonEmptyArray）。業務の概念は置かない
   shared-kernel/              複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   messaging/                  アウトボックスと配信の技術的な部品（業務の概念は置かない。ルール15）
   ordering/

@@ -1,5 +1,5 @@
 import type { InventoryEventDto } from "../../../inventory/contracts";
-import { handlerFor, receiveOnce, type MessageHandler } from "../../../messaging/outbox";
+import { handlerFor, receiveOnce, type HandlerOutcome, type MessageHandler } from "../../../messaging/outbox";
 import type { ApplyStockReservationWorkflow, StockReservationOutcome } from "../../domain/apply-stock-reservation";
 import { OrderId } from "../../domain/common/simple-types";
 import type { OrderingDatabase, OrderingTransaction } from "../ordering-database";
@@ -17,8 +17,8 @@ export const createStockReservationHandlers = (
   applyStockReservationIn: ApplyStockReservationIn,
   log: (message: string) => void,
 ): readonly MessageHandler[] => {
-  const receive = (messageId: string, outcome: StockReservationOutcome): Promise<void> =>
-    database.transaction((tx) =>
+  const receive = async (messageId: string, outcome: StockReservationOutcome): Promise<HandlerOutcome> => {
+    await database.transaction((tx) =>
       receiveOnce(tx, messageId, async () => {
         const result = await applyStockReservationIn(tx)(outcome);
         // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。
@@ -26,6 +26,8 @@ export const createStockReservationHandlers = (
         if (!result.ok) log(`在庫の引き当て結果を反映しませんでした: ${result.error.kind} ${OrderId.value(result.error.orderId)}`);
       }),
     );
+    return "Handled";
+  };
 
   const on = handlerFor<InventoryEventDto>();
   return [

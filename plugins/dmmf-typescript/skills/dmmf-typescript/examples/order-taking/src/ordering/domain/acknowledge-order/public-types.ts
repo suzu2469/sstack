@@ -27,7 +27,7 @@ export type AcknowledgeOrderResult =
   | { readonly kind: "AcknowledgmentSent"; readonly acknowledgment: OrderAcknowledgmentSent }
   /** すでに送ってあるので送らなかった（同じイベントが2回届いた場合など） */
   | { readonly kind: "AlreadyAcknowledged" }
-  /** 送信サービスが受け付けなかった（本と同じく、注文の失敗にはしない） */
+  /** 送信サービスが受け付けなかった（本と同じく、注文の失敗にはしない）。何も保存せず、受け取るハンドラーが「あとで送り直す」と答える */
   | { readonly kind: "NotSent" };
 
 // ---- エラー ----

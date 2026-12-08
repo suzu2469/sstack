@@ -1,3 +1,4 @@
+import type { NonEmptyArray } from "../../../lib/non-empty-array";
 import type { Address, CustomerInfo } from "./compound-types";
 import type { BillingAmount, OrderId, OrderLineId, OrderQuantity, Price, ProductCode } from "./simple-types";
 
@@ -26,7 +27,8 @@ export type PricedOrder = {
   readonly shippingAddress: Address;
   readonly billingAddress: Address;
   readonly amountToBill: BillingAmount;
-  readonly lines: readonly PricedOrderLine[];
+  /** 明細は1つ以上 */
+  readonly lines: NonEmptyArray<PricedOrderLine>;
 };
 
 // ---- 注文の状態 ----

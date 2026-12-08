@@ -1,3 +1,4 @@
+import type { NonEmptyArray } from "../../../lib/non-empty-array";
 import type { Result } from "../../../lib/result";
 import type { Address, CustomerInfo } from "../common/compound-types";
 import type { OrderId, OrderLineId, OrderQuantity, ProductCode } from "../common/simple-types";
@@ -29,7 +30,8 @@ export type ValidatedOrder = {
   readonly customerInfo: CustomerInfo;
   readonly shippingAddress: Address;
   readonly billingAddress: Address;
-  readonly lines: readonly ValidatedOrderLine[];
+  /** 明細は1つ以上（明細のない注文は検証エラーにする） */
+  readonly lines: NonEmptyArray<ValidatedOrderLine>;
 };
 
 // ルール5: 各ステップも関数の型として先に宣言する

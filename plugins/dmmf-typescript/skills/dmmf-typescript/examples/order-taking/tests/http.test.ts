@@ -57,6 +57,12 @@ describe("POST /orders", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "InvalidRequest" });
   });
+
+  it("明細のない注文は 400 と検証エラーを返す", async () => {
+    const response = await post({ ...orderForm("taro@example.com"), lines: [] });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "ValidationError", fieldName: "Lines" });
+  });
 });
 
 describe("カタログ", () => {
@@ -101,5 +107,31 @@ describe("カタログ", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ subtotal: 1000, discount: 50, total: 950 });
+  });
+
+  it("見積もりの割引は 0.01 未満を切り捨てる（小計 1004.50 → 割引 50.22）", async () => {
+    const response = await request("POST", "/products/quote", {}, { lines: [{ productCode: "G123", quantity: 287 }] });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ subtotal: 1004.5, discount: 50.22, total: 954.28 });
+  });
+
+  it("カタログ管理者が頼んでも、非公開の製品の見積もりは 404（ない製品と同じ答え）", async () => {
+    const hidden = await request("POST", "/products/quote", admin, { lines: [{ productCode: "G999", quantity: 1 }] });
+    const missing = await request("POST", "/products/quote", admin, { lines: [{ productCode: "W0001", quantity: 1 }] });
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toMatchObject({ code: "ProductNotFound", fieldName: "ProductCode" });
+    expect(missing.status).toBe(404);
+  });
+
+  it("登録済みの製品コードは 409 で、登録済みの製品は上書きしない", async () => {
+    const response = await request("POST", "/products", admin, {
+      productCode: "W1234",
+      name: "上書きしようとした製品",
+      unitPrice: 999,
+      publish: true,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "DuplicateProductCode" });
+    expect(await (await request("GET", "/products/W1234", admin)).json()).toMatchObject({ name: "ウィジェット（小）", unitPrice: 10 });
   });
 });

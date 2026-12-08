@@ -1,4 +1,5 @@
-import { err, mapError, ok, traverse, type Result } from "../../../lib/result";
+import { isNonEmpty, type NonEmptyArray } from "../../../lib/non-empty-array";
+import { err, mapError, ok, traverseNonEmpty, type Result } from "../../../lib/result";
 import type { Address, CustomerInfo } from "../common/compound-types";
 import {
   BillingAmount,
@@ -126,6 +127,13 @@ const toValidatedOrderLine =
     });
   };
 
+// 明細が1つもない注文は受け付けない（受け付けると、OrderPlaced を受けた在庫の引き当てが検証エラーになり、
+// 注文が引き当て待ちのまま残る）。住所の確認の後、明細ごとの検証の前に確かめる
+const ensureHasLines = (
+  lines: readonly UnvalidatedOrderLine[],
+): Result<NonEmptyArray<UnvalidatedOrderLine>, ValidationError> =>
+  isNonEmpty(lines) ? ok(lines) : err({ fieldName: "Lines", message: "明細を1つ以上指定してください" });
+
 const validateOrder: ValidateOrder = (checkProductCodeExists, checkAddressExists) => async (order) => {
   const orderId = OrderId.create("OrderId", order.orderId);
   if (!orderId.ok) return orderId;
@@ -135,7 +143,9 @@ const validateOrder: ValidateOrder = (checkProductCodeExists, checkAddressExists
   if (!shippingAddress.ok) return shippingAddress;
   const billingAddress = await toValidatedAddress(checkAddressExists)(order.billingAddress);
   if (!billingAddress.ok) return billingAddress;
-  const lines = traverse(order.lines, toValidatedOrderLine(checkProductCodeExists));
+  const unvalidatedLines = ensureHasLines(order.lines);
+  if (!unvalidatedLines.ok) return unvalidatedLines;
+  const lines = traverseNonEmpty(unvalidatedLines.value, toValidatedOrderLine(checkProductCodeExists));
   if (!lines.ok) return lines;
 
   return ok({
@@ -173,7 +183,7 @@ const priceOrderLine =
   };
 
 const priceOrder: PriceOrder = (getProductPrice) => (order) => {
-  const lines = traverse(order.lines, priceOrderLine(getProductPrice));
+  const lines = traverseNonEmpty(order.lines, priceOrderLine(getProductPrice));
   if (!lines.ok) return lines;
   const amountToBill = mapError(toPricingError)(
     BillingAmount.sumPrices(lines.value.map((line) => line.linePrice)),

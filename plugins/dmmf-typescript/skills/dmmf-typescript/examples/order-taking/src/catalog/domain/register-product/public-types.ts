@@ -33,8 +33,17 @@ export type RegisterProductError =
 // ---- 依存（I/O） ----
 export type ProductCodeExists = (productCode: CatalogProductCode) => boolean;
 
-/** 登録した製品を保存する */
-export type SaveProduct = (product: Product) => Promise<void>;
+/**
+ * 製品を保存した結果: 追加した（Added）OR その製品コードはもう登録されていた（AlreadyRegistered。
+ * ステップ3の確認の後で、同時に進んだ別の登録が先に保存した）
+ */
+export type SaveProductResult = "Added" | "AlreadyRegistered";
+
+/**
+ * 製品コードがまだ登録されていないときだけ、製品を追加する（登録済みの製品は上書きしない）。
+ * 確かめることと追加することを1回の操作で行う（infrastructure が DB の主キー・一意制約で実装する）。
+ */
+export type SaveProduct = (product: Product) => Promise<SaveProductResult>;
 
 export type RegisterProductDependencies = {
   readonly productCodeExists: ProductCodeExists;

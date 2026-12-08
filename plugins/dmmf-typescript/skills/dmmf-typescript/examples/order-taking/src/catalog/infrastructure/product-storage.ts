@@ -24,9 +24,8 @@ export const productCodeExists =
   (productCode) =>
     store.find(CatalogProductCode.value(productCode)) !== undefined;
 
+/** 製品コードがまだ登録されていないときだけ追加する（確かめることと追加することは、保存先の1回の操作で行う） */
 export const saveProduct =
   (store: ProductStore): SaveProduct =>
-  (product) => {
-    store.save(toRecord(product));
-    return Promise.resolve();
-  };
+  (product) =>
+    Promise.resolve(store.insertIfAbsent(toRecord(product)) ? "Added" : "AlreadyRegistered");

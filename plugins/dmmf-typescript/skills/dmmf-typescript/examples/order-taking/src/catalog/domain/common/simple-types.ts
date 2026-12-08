@@ -41,19 +41,30 @@ export const QuoteQuantity = {
     ConstrainedType.createInt(fieldName, (n) => n as QuoteQuantity, 1, 10000, input),
 } as const;
 
-/** 金額（0以上）。操作の結果も0以上になるようにしてある */
+/**
+ * 金額（0以上、0.01 単位）。値は number のままだが、計算は 0.01 単位の整数（セント）で行い、浮動小数点の誤差を出さない。
+ * 操作の結果も0以上になるようにしてある。
+ */
 export type Money = Brand<number, "Money">;
+
+/** 金額を 0.01 単位の整数にする（number の誤差を丸めで取り除く） */
+const toCents = (amount: number): number => Math.round(amount * 100);
 
 export const Money = {
   value: (m: Money): number => m,
   zero: 0 as Money,
-  lineTotal: (unitPrice: UnitPrice, quantity: QuoteQuantity): Money => (unitPrice * quantity) as Money,
-  sum: (amounts: readonly Money[]): Money => amounts.reduce((total, m) => total + m, 0) as Money,
-  /** この金額の percent %（0〜100 に丸める。小数点以下2桁で四捨五入） */
-  percent: (percent: number, amount: Money): Money =>
-    (Math.round(amount * Math.min(100, Math.max(0, percent))) / 100) as Money,
+  /** 明細金額 = 単価 × 数量（0.01 単位に丸める） */
+  lineTotal: (unitPrice: UnitPrice, quantity: QuoteQuantity): Money =>
+    (Math.round(unitPrice * quantity * 100) / 100) as Money,
+  sum: (amounts: readonly Money[]): Money => (amounts.reduce((cents, m) => cents + toCents(m), 0) / 100) as Money,
+  /** この金額の percent %（percent は 0〜100 の整数に丸める）。0.01 未満は切り捨てる（業務ルール。四捨五入しない） */
+  percentRoundedDown: (percent: number, amount: Money): Money => {
+    const wholePercent = Math.round(Math.min(100, Math.max(0, percent)));
+    // セント × 整数のパーセントは整数なので、100 で割って切り捨てるまで誤差は出ない
+    return (Math.floor((toCents(amount) * wholePercent) / 100) / 100) as Money;
+  },
   /** 差し引き（0未満にはならない） */
-  minus: (other: Money, amount: Money): Money => Math.max(0, amount - other) as Money,
+  minus: (other: Money, amount: Money): Money => (Math.max(0, toCents(amount) - toCents(other)) / 100) as Money,
 } as const;
 
 /** 利用者 ID */

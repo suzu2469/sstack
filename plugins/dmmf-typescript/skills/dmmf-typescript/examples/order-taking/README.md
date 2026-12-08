@@ -21,7 +21,7 @@ Result は依存を増やさないよう `src/lib/result.ts` に自前で書い�
 
 ```
 src/
-  lib/                      純粋なライブラリ（Result、Brand）。業務の概念は置かない。どの層から使ってもよい
+  lib/                      純粋なライブラリ（Result、Brand、NonEmptyArray）。業務の概念は置かない。どの層から使ってもよい
   shared-kernel/            複数のコンテキストで意味が完全に同じ小さな型（ValidationError、ConstrainedType）
   messaging/                アウトボックスと配信の技術的な部品（業務の概念は置かない）
   ordering/
@@ -65,7 +65,7 @@ tests/                      ワークフロー、プロパティベース、HTTP
 | `src/ordering/domain/common/compound-types.ts` | 複合型（`CustomerInfo`、`Address`） | 1, 10 |
 | `src/ordering/domain/place-order/public-types.ts` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
 | `src/ordering/domain/place-order/internal-types.ts` | 途中の状態（`ValidatedOrder`）と各ステップの関数の型 | 4, 5 |
-| `src/ordering/domain/place-order/implementation.ts` | Validate → Price → Acknowledge → CreateEvents の実装 | 5, 6, 7 |
+| `src/ordering/domain/place-order/implementation.ts` | Validate → Price → CreateEvents → Save の実装（明細のない注文は検証エラー） | 3, 5, 6, 7 |
 | `src/ordering/contracts/index.ts` | 他のコンテキストに公開するイベントの DTO | 8, 12 |
 | `src/ordering/infrastructure/ordering-module.ts` | 注文コンテキストの入口（`compose`、`mapEndpoints`） | 7, 14 |
 | `src/ordering/infrastructure/place-order/catalog-adapter.ts` | 腐敗防止層。カタログの `CatalogQueries` を注文の関数の型に変換 | 12 |
@@ -75,29 +75,30 @@ tests/                      ワークフロー、プロパティベース、HTTP
 | `src/ordering/domain/common/order-lifecycle.ts` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
 | `src/ordering/domain/apply-stock-reservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
 | `src/ordering/domain/acknowledge-order/` | 確認メールを送るワークフロー。注文の保存とは別のワークフローにし、OrderPlaced を受けて動く。送ったかどうかの記録で2回目を防ぐ | 7, 15 |
-| `src/ordering/infrastructure/acknowledge-order/` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない） | 7, 15 |
+| `src/ordering/infrastructure/acknowledge-order/` | 自分の OrderPlaced の受け取り（外部への副作用を含むのでトランザクションで包まない）。送信サービスが受け付けなければ「あとで送り直す」（`RetryLater`）と答える | 7, 15 |
 | `src/ordering/infrastructure/order-storage.ts` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
 | `src/ordering/infrastructure/apply-stock-reservation/` | 在庫のイベントの受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
 | `src/ordering/infrastructure/ordering-database.ts` | 注文の DB の代わり（`transaction` の中の書き込みを、すべて反映するか何も反映しないか） | 15 |
 | `src/catalog/contracts/index.ts` | カタログの公開契約（`ProductSummary`、`CatalogQueries`、`ProductRegisteredDto`） | 12 |
 | `src/catalog/domain/common/product-access-policy.ts` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
-| `src/catalog/domain/register-product/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
-| `src/catalog/domain/quote-price/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
+| `src/catalog/domain/register-product/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド）。保存は製品コードがまだ登録されていないときだけ追加し、登録済みの製品を上書きしない | 11 |
+| `src/catalog/domain/quote-price/` | 見積もり。状態は変えないが、検証・見積もれる（公開中の）製品かの判定・割引（0.01 未満は切り捨て）のルールがあるのでワークフロー（クエリ）。誰が頼んでも同じなので、操作している人は受け取らない | 11 |
 | `src/catalog/domain/product-queries.ts` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ（読み込みを受け取る小さな関数）。ポリシーは必ず通す | 11 |
-| `src/catalog/infrastructure/product-storage.ts` | ワークフローと薄いクエリの保存・読み込みの依存の実装 | 7 |
+| `src/catalog/infrastructure/product-storage.ts`、`product-store.ts` | ワークフローと薄いクエリの保存・読み込みの依存の実装（製品の追加は、確かめることと追加することを1回の操作で行う。本番では製品コードの一意制約） | 7 |
 | `src/catalog/infrastructure/catalog-queries.ts` | 他のコンテキストに公開する問い合わせ（契約の形との変換だけ） | 12 |
 | `src/catalog/infrastructure/catalog-module.ts` | カタログの入口（`compose`、`mapEndpoints`） | 7, 14 |
 | `src/inventory/domain/reserve-stock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
 | `src/inventory/infrastructure/stock-storage.ts` | 在庫の読み込み・保存の依存の実装 | 7 |
 | `src/inventory/infrastructure/order-placed-handler.ts` | 注文の OrderPlaced の受け取り（変換・トランザクション・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
-| `src/messaging/` | アウトボックス、配信（`dispatchAll`、`startOutboxRelay`）、ハンドラー、重複の除外（`receiveOnce`） | 15 |
+| `src/messaging/` | アウトボックス、配信（`dispatchAll`、`startOutboxRelay`）、ハンドラーとその答え（`Handled` / `RetryLater`）、重複の除外（`receiveOnce`）。「あとで送り直す」と答えられたメッセージは配信済みにせず次の回に届け直し、ほかのメッセージの配信は止めない | 15 |
 | `src/host/app.ts`、`main.ts` | 各コンテキストを組み立ててエンドポイントを登録し、アウトボックスの配信を始めるだけ | 14, 15 |
 | `tests/place-order.test.ts` | ワークフローのテスト（モックライブラリなし） | — |
 | `tests/simple-types.property.test.ts` | 制約付きの型のプロパティベーステスト（fast-check） | 1 |
 | `tests/catalog.test.ts` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/stock-reservation.test.ts` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
-| `tests/cross-context-flow.test.ts` | 注文 → 在庫 → 注文の流れ（確定、取り消し、重複配信、配信失敗の再試行）のテスト | 15 |
-| `tests/acknowledge-order.test.ts` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録しない） | 7 |
+| `tests/cross-context-flow.test.ts` | 注文 → 在庫 → 注文の流れ（確定、取り消し、重複配信、配信失敗の再試行、確認メールの送り直し）のテスト | 15 |
+| `tests/outbox-relay.test.ts` | アウトボックスの配信のテスト（「あとで送り直す」と答えられたメッセージの扱い） | 15 |
+| `tests/acknowledge-order.test.ts` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録せず、送り直したら送る） | 7 |
 | `tests/http.test.ts` | HTTP の入口から出口までのテスト（サーバーを起動せず `app.request` で呼ぶ） | 8 |
 | `tests/architecture.test.ts` | 依存の向きの検査 | 7, 12, 14 |
 
@@ -112,5 +113,5 @@ tests/                      ワークフロー、プロパティベース、HTTP
 ## 注意
 
 - TypeScript は 6.0 系にしています。typescript-eslint がまだ TypeScript 7 に対応していないためです（作成時点）。対応したら上げてください。
-- 金額は本と同じ値を使うために `number` のままにしています。本番では整数の最小単位（円、セント）で持つか、decimal のライブラリを使ってください。
-- 作成時に `npm run check`（型チェック、lint、依存の向き、49件のテスト）と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。
+- 金額は本と同じ値を使うために `number` のままにしています。見積もりの金額（`Money`）は、計算だけを 0.01 単位の整数で行い、割引の切り捨てで誤差が出ないようにしています。本番では整数の最小単位（円、セント）で持つか、decimal のライブラリを使ってください。
+- 作成時に `npm run check`（型チェック、lint、依存の向き、86件のテスト）と `npm start` が通ることを確認しています。パッケージのバージョンは作成時点のものです。

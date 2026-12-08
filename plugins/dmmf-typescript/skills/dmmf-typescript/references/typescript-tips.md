@@ -84,6 +84,7 @@ const toCustomerInfo = (info: UnvalidatedCustomerInfo): Result<CustomerInfo, Val
 `number` は2進の浮動小数点数なので、`0.1 + 0.2 !== 0.3` になる。
 本番の金額は、整数の最小単位（円、セント）で持つか、decimal のライブラリ（decimal.js など）を使う。
 どちらにしても、制約付きの型（`Price`）の中に閉じ込め、ドメインの外に生の値を出さない。
+お手本の見積もりの金額（`src/catalog/domain/common/simple-types.ts` の `Money`）は、値は `number` のまま、計算（合計・割引の切り捨て・差し引き）だけを 0.01 単位の整数で行い、切り捨ての結果が誤差で変わらないようにしている（小計 1004.50 の5% は 50.22）。
 
 ## import
 

@@ -80,15 +80,13 @@ export const mapEndpoints = (catalog: CatalogServices, app: Hono): Hono => {
     return c.json(toContract(result.value), 201);
   });
 
-  // クエリのワークフロー: 状態は変えないが、検証・可視性・割引のルールがある
+  // クエリのワークフロー: 状態は変えないが、検証・見積もれる製品かの判定・割引のルールがある。
+  // 見積もりは誰が頼んでも同じなので、操作している人は渡さない（非公開の製品は、カタログ管理者でも見つからない）
   app.post("/products/quote", async (c) => {
     const body = QuoteRequest.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidRequest, 400);
 
-    const result = catalog.quotePrice({
-      actor: actorFrom((name) => c.req.header(name)),
-      lines: toUnvalidatedLines(body.data),
-    });
+    const result = catalog.quotePrice({ lines: toUnvalidatedLines(body.data) });
     if (!result.ok) {
       const { status, body: error } = fromQuoteError(result.error);
       return c.json(error, status);

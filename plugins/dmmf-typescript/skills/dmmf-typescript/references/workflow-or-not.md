@@ -3,7 +3,7 @@
 判断は「その処理にどれだけ業務ルールがあるか」で決める。**コマンドかクエリかは出発点（初期値）であって、結論ではない。**
 実物は `examples/order-taking/src/catalog/domain/`（ワークフローは `register-product/`・`quote-price/`、薄いクエリは `product-queries.ts`）。
 どの作り方でも、アプリケーションの振る舞い（何を読み、何を判断し、何を保存・返すか）は domain に置き、infrastructure には I/O の実装と変換だけを書く（ルール7）。
-コード例は、お手本の `src/lib/result.ts`（`ok`、`err`、`mapError`、`traverse`）を使い、`if (!x.ok) return x;` で早期リターンする書き方にしている。
+コード例は、お手本の `src/lib/result.ts`（`ok`、`err`、`mapError`、`traverse`、`traverseNonEmpty`）を使い、`if (!x.ok) return x;` で早期リターンする書き方にしている。
 
 ## 判断のしかた
 
@@ -44,8 +44,9 @@ export const registerProduct =
     if (!product.ok) return product;
     const unique = ensureUnique(deps.productCodeExists, product.value); // 周辺のデータから見た判定
     if (!unique.ok) return unique;
-    await deps.saveProduct(unique.value);                              // 保存もワークフローの中で
-    return ok({ kind: "ProductRegistered", product: unique.value });   // イベントを返す
+    // 保存もワークフローの中で。まだ登録されていないときだけ追加し（DB の一意制約）、
+    // 先を越されていたら DuplicateProductCode、追加できたら ProductRegistered（イベント）を返す
+    return toRegistration(unique.value, await deps.saveProduct(unique.value));
   };
 ```
 
@@ -60,8 +61,9 @@ export const registerProduct =
 クエリのワークフローの形は、コマンドとほぼ同じ。違いは、出力がイベントではなく読み取りの結果であることと、状態を変えないこと。
 
 ```ts
-// src/catalog/domain/quote-price — クエリだが、検証・可視性・割引のルールがあるのでワークフロー
-export type QuotePriceQuery = { readonly actor: Actor; readonly lines: readonly UnvalidatedQuoteLine[] };
+// src/catalog/domain/quote-price — クエリだが、検証・見積もれる製品かの判定・割引のルールがあるのでワークフロー
+// 見積もりは誰が頼んでも同じなので、入力に操作する人（actor）を含めない（非公開の製品は誰にも見積もれない）
+export type QuotePriceQuery = { readonly lines: readonly UnvalidatedQuoteLine[] };
 
 export type QuotePriceError =
   | { readonly kind: "Validation"; readonly error: ValidationError }
@@ -75,9 +77,9 @@ export const quotePrice =
   (query) => {
     const lines = ensureNotEmpty(query.lines);
     if (!lines.ok) return lines;
-    const quoteLines = traverse(lines.value, priceLine(findProduct, query.actor));
+    const quoteLines = traverseNonEmpty(lines.value, priceLine(findProduct));   // 公開中の製品だけを見積もる
     if (!quoteLines.ok) return quoteLines;
-    return ok(createQuote(quoteLines.value));   // 小計が 1000 以上なら 5% 引き
+    return ok(createQuote(quoteLines.value));   // 小計が 1000 以上なら 5% 引き（0.01 未満は切り捨て）
   };
 ```
 

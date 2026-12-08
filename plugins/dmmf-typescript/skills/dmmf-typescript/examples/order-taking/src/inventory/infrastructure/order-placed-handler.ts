@@ -20,13 +20,15 @@ export const createOrderPlacedHandler = (
   reserveStockIn: ReserveStockIn,
   log: (message: string) => void,
 ): MessageHandler =>
-  handlerFor<OrderingEventDto>()("OrderPlaced", (messageId, orderPlaced) =>
-    database.transaction((tx) =>
+  handlerFor<OrderingEventDto>()("OrderPlaced", async (messageId, orderPlaced) => {
+    await database.transaction((tx) =>
+      // 処理済みのメッセージ（確認メールの送り直しで、もう一度届いた OrderPlaced など）は捨てる
       receiveOnce(tx, messageId, async () => {
         const result = await reserveStockIn(tx)(toCommand(orderPlaced));
         // ドメインのエラーは、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す
         //（本番ではデッドレターに送って調査する）。例外だけがトランザクションごと取り消され、もう一度配信される。
         if (!result.ok) log(`引き当てできない注文データです: ${orderPlaced.orderId} ${result.error.message}`);
       }),
-    ),
-  );
+    );
+    return "Handled";
+  });
