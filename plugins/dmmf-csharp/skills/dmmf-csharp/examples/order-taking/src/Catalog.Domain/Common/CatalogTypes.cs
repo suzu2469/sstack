@@ -57,9 +57,15 @@ public sealed record Money
 
     public static Money Sum(IEnumerable<Money> amounts) => new(amounts.Sum(a => a.Value));
 
-    /// <summary>この金額の percent %（0〜100 に丸める）</summary>
-    public Money Percent(int percent) =>
-        new(decimal.Round(Value * Math.Clamp(percent, 0, 100) / 100m, 2));
+    /// <summary>
+    /// この金額の percent %（percent は 0〜100 に丸める）。0.01 未満は切り捨てる（業務ルール。金額は0以上なので、小さいほうへ切り捨てる）。
+    /// 例: 1004.50 の 5% は 50.225 → 50.22（四捨五入なら 50.23）。decimal は10進で計算するので、2進の浮動小数点のような誤差は出ない
+    /// </summary>
+    public Money PercentRoundedDown(int percent)
+    {
+        var exact = Value * Math.Clamp(percent, 0, 100) / 100m;
+        return new(decimal.Floor(exact * 100m) / 100m);
+    }
 
     /// <summary>差し引き（0未満にはならない）</summary>
     public Money Minus(Money other) => new(Math.Max(0m, Value - other.Value));

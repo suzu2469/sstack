@@ -50,7 +50,9 @@ public static class Workflow
             from customerInfo in ToCustomerInfo(order.CustomerInfo)
             from shipping in shippingAddress
             from billing in billingAddress
-            from lines in order.Lines.Traverse(line => ToValidatedOrderLine(checkProductCodeExists, line))
+            // 明細が1つもない注文は受け付けない（受け付けると、在庫の引き当てが検証エラーになり、注文が引き当て待ちのまま残る）
+            from unvalidatedLines in NonEmptyList.Create("Lines", order.Lines)
+            from lines in unvalidatedLines.Traverse(line => ToValidatedOrderLine(checkProductCodeExists, line))
             select new ValidatedOrder(orderId, customerInfo, shipping, billing, lines);
     }
 

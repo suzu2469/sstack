@@ -15,7 +15,7 @@ internal sealed class OrderPlacedHandler(
     InventorySession session, ReserveStockWorkflow reserveStock, ILogger<OrderPlacedHandler> logger)
     : MessageHandler<OrderPlacedDto>
 {
-    protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
+    protected override Task<HandlingOutcome> HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
         Inbox.ReceiveOnceAsync(session, messageId, async () =>
         {
             var result = await reserveStock(ToCommand(orderPlaced));

@@ -23,7 +23,10 @@ public sealed record OrderAcknowledgmentSent(OrderId OrderId, EmailAddress Email
 /// <summary>すでに送ってあるので送らなかった（同じイベントが2回届いた場合など）</summary>
 public sealed record AlreadyAcknowledged;
 
-/// <summary>送信サービスが受け付けなかった（本と同じく、注文の失敗にはしない）</summary>
+/// <summary>
+/// 送信サービスが受け付けなかった（文書の NotSent。本と同じく、注文の失敗にはしない）。何も保存しない。
+/// 受け取るハンドラーが「あとで送り直す」と答え、OrderPlaced がもう一度届いたときに送り直す。
+/// </summary>
 public sealed record AcknowledgmentNotSent;
 
 public union AcknowledgeOrderResult(OrderAcknowledgmentSent, AlreadyAcknowledged, AcknowledgmentNotSent);

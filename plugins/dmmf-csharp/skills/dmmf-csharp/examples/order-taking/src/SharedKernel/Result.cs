@@ -38,6 +38,14 @@ public static class ResultExtensions
         null => throw Uninitialized(),
     };
 
+    /// <summary>成功なら非同期の処理（保存など、それ自体も失敗しうるもの）を続ける</summary>
+    public static async Task<Result<U, E>> BindAsync<T, U, E>(this Result<T, E> result, Func<T, Task<Result<U, E>>> f) => result switch
+    {
+        Ok<T> ok => await f(ok.Value),
+        Err<E> err => err,
+        null => throw Uninitialized(),
+    };
+
     // LINQ クエリ構文（from ... in ... select）で Result を合成するための Select / SelectMany。
     // F# のコンピュテーション式の代わりに使う。
     public static Result<U, E> Select<T, U, E>(this Result<T, E> result, Func<T, U> f) => result.Map(f);

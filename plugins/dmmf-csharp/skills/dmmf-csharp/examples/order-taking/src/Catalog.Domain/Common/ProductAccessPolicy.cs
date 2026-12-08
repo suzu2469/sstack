@@ -22,7 +22,7 @@ public static class ProductAccessPolicy
         null => throw new UnreachableException(),
     };
 
-    /// <summary>注文できるのは公開中の製品だけ（他のコンテキストに公開する問い合わせで使う）</summary>
+    /// <summary>注文できる（見積もれる）のは公開中の製品だけ。誰が頼んでも同じ（他のコンテキストに公開する問い合わせと、見積もりで使う）</summary>
     public static bool IsOrderable(ProductVisibility visibility) => visibility switch
     {
         Published => true,

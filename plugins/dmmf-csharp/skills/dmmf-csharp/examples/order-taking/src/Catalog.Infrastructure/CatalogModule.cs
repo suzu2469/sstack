@@ -35,7 +35,7 @@ public static class CatalogModule
             var products = sp.GetRequiredService<ProductStorage>();
             return RegisterProductImplementation.Create(
                 productCodeExists: products.Exists,
-                saveProduct: products.SaveAsync);
+                saveProduct: products.AddIfAbsentAsync);
         });
 
         // クエリのワークフロー
@@ -77,12 +77,10 @@ public static class CatalogModule
             };
         });
 
-        // クエリのワークフロー: 状態は変えないが、検証・可視性・割引のルールがある
-        app.MapPost("/products/quote", (
-            QuoteRequest body,
-            HttpRequest request,
-            [FromServices] QuotePriceWorkflow quotePrice) =>
-            quotePrice(new QuotePriceQuery(ActorResolver.FromRequest(request), body.ToUnvalidated())) switch
+        // クエリのワークフロー: 状態は変えないが、検証・見積もれる製品（公開中だけ）の判定・割引のルールがある。
+        // 見積もりは誰が頼んでも同じなので、操作している人（Actor）は渡さない
+        app.MapPost("/products/quote", (QuoteRequest body, [FromServices] QuotePriceWorkflow quotePrice) =>
+            quotePrice(new QuotePriceQuery(body.ToUnvalidated())) switch
             {
                 Ok<PriceQuote> ok => Results.Ok(PriceQuoteDto.From(ok.Value)),
                 Err<QuotePriceError> err => ToErrorResult(err.Error),

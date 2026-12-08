@@ -27,8 +27,17 @@ public union RegisterProductError(NotAuthorized, ValidationError, DuplicateProdu
 // ---- 依存（I/O） ----
 public delegate bool ProductCodeExists(CatalogProductCode productCode);
 
-/// <summary>登録した製品を保存する</summary>
-public delegate Task SaveProduct(Product product);
+// 保存の答え: 追加した OR 製品コードがすでに登録されていた（何も変えていない）
+public sealed record ProductAdded;
+public sealed record ProductCodeTaken;
+public union SaveProductResult(ProductAdded, ProductCodeTaken);
+
+/// <summary>
+/// 製品を保存する。製品コードがまだ登録されていないときだけ追加し、登録済みなら何も変えずに ProductCodeTaken を返す（上書きしない）。
+/// 確認と追加は、保存先が1回の操作で行う（DB では製品コードを主キー（一意制約）にする）。
+/// ProductCodeExists の確認の後に、同時に進んだ登録が同じ製品コードを先に保存した場合も、これで上書きを防ぐ。
+/// </summary>
+public delegate Task<SaveProductResult> SaveProduct(Product product);
 
 // ---- ワークフロー本体 ----
 // 読み込み（重複の確認）→ 判断 → 保存 までをワークフローが行う（ルール7）

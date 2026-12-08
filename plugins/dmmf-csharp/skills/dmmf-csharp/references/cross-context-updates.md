@@ -32,6 +32,7 @@ POST /orders（リクエストのスコープ）
   ── OrderPlaced（自分のコンテキストにも届く）──▶ AcknowledgeOrder（ワークフロー。ReceiveOnceAsync で包まない）
                                                    注文を読む → 送ったか確かめる → 確認メールを送る →
                                                    saveAcknowledgment（送った記録・OrderAcknowledgmentSent を SaveChanges）
+                                                   送信サービスが受け付けなければ何も保存せず「あとで送り直す」（RetryLater）と答える
                          ── OrderPlaced ──▶     OrderPlacedHandler（メッセージのスコープ）
                                                   処理済みなら何もしない（ReceiveOnceAsync）
                                                   ReserveStock（ワークフロー）
@@ -57,7 +58,7 @@ StockReserved/FailedHandler ◀── StockReserved / StockReservationFailed ─
 
 1. **ワークフローが保存まで行う（ルール7）。** 読み込み・判断・保存の順番はワークフローが決め、I/O はすべて依存の delegate を通す。保存の依存は「状態と、他に知らせるイベントをまとめて保存する」delegate（`SavePlacedOrder`、`SaveResolvedOrder`、`SaveStockReservation`）にする。Infrastructure は「どう保存するか」（`DbContext` への追加、アウトボックスへの記録、契約の DTO への変換、`SaveChangesAsync`）だけを実装する（`OrderStore`、`StockStore`）。
 2. **状態の保存とイベントの記録は、同じトランザクションで行う（アウトボックス）。** 「保存してから送信する」と、間でプロセスが落ちたときにイベントが失われる。「送信してから保存する」と、保存に失敗したのにイベントだけ届く。アウトボックス表に記録し、コミット後に別の処理（`OutboxRelay`）が配信する。トランザクションの後に行いたいこと（メール送信など）は、同じワークフローで続けて呼ばず、イベントで動く別のワークフローにする（下の「コミットの後に行いたいこと」）。
-3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。ハンドラーは `Inbox.ReceiveOnceAsync`（`Messaging/Inbox.cs`）で処理済みのメッセージ ID を確かめて記録し、その中でワークフローを呼ぶ。
+3. **イベントは少なくとも1回届く。受け取る側は冪等にする。** 配信は失敗すると繰り返すので、同じイベントが2回届くことがある。ハンドラーは `Inbox.ReceiveOnceAsync`（`Messaging/Inbox.cs`）で処理済みのメッセージ ID を確かめて記録し、その中でワークフローを呼ぶ。`OutboxRelay` は、受け取るハンドラーがすべて処理し終え、どれも「あとで送り直す」（`RetryLater`）と答えなかったメッセージだけを配信済みにする。ハンドラーの答えは例外ではなく値（`HandlingOutcome` = `Handled` または `RetryLater`）で返す。「あとで送り直す」メッセージは次の配信でもう一度届き、そのメッセージがあっても後ろのメッセージの配信は止めない。配信済みにした数にも数えないので、「なくなるまで繰り返す」配信がそのメッセージで回り続けることはない。
 4. **処理済みの記録とワークフローの保存を、同じ `SaveChanges` に入れる。** `OutboxRelay` はメッセージごとに DI のスコープを作るので、ハンドラーとワークフローの依存は同じ Scoped の `DbContext`（お手本では `OrderingSession`）を使う。ハンドラーが記録した処理済みのメッセージ ID は、ワークフローの保存の `SaveChangesAsync` で一緒に反映される。ワークフローが保存しなかったとき（ドメインのエラー）は、`ReceiveOnceAsync` の最後に処理済みの記録だけを反映する。
 5. **ハンドラーに業務の判断を書かない。** ハンドラーがするのは、腐敗防止層での変換・重複の除外・ワークフローの呼び出しだけ。ワークフローが返したドメインのエラー（`OrderAlreadyResolved` など）は、もう一度配信しても結果が変わらないので、処理済みにして記録だけ残す。例外（インフラの障害）だけが何も反映されずに終わり、もう一度配信される。
 6. **待っている間の状態を、業務上の正式な状態として型で表す（ルール4）。** `PendingStockOrder` → `ConfirmedOrder` / `CancelledOrder`。保存の依存が受け取れる状態も、この型で絞る（`SavePlacedOrder` は引き当て待ちの注文だけ）。
@@ -83,7 +84,7 @@ public Task SavePlacedAsync(PendingStockOrder order, IReadOnlyList<PlaceOrderEve
 
 ```csharp
 // Inventory.Infrastructure/OrderPlacedHandler.cs — 変換・重複の除外・呼び出しだけ
-protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
+protected override Task<HandlingOutcome> HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) =>
     Inbox.ReceiveOnceAsync(session, messageId, async () =>
     {
         var result = await reserveStock(ToCommand(orderPlaced));   // 腐敗防止層で在庫の言葉に変換してから
@@ -99,6 +100,7 @@ protected override Task HandleAsync(Guid messageId, OrderPlacedDto orderPlaced) 
 - コミットの後、`OutboxRelay` がそのイベントを別の小さなワークフロー（`AcknowledgeOrder`）に届ける。受け取る側は自分のコンテキストでもよい。
 - 同じワークフローで保存の後に続けて呼ぶと、保存の依存の `SaveChanges` がまだ呼ばれていない構成ではコミットの前に実行されてしまう。コミット直後に落ちれば実行されず、失敗しても送り直されない。
 - 外部への副作用を含むワークフローのハンドラーは `Inbox.ReceiveOnceAsync` で包まない（`OrderPlacedAcknowledgmentHandler`）。2回目の実行は、業務の記録（この注文に確認メールを送ったか）で防ぐ。送信と記録の間で落ちれば2回送られうるので、必要なら送信サービスの冪等キー（注文 ID など）を使う。
+- 送信サービスが受け付けなかったとき（`AcknowledgmentNotSent`）は、ワークフローは何も保存せず、ハンドラーが「あとで送り直す」（`RetryLater`）と答える。`OutboxRelay` は OrderPlaced を配信済みにしないので、次の配信でもう一度届き、送り直す。同じ OrderPlaced は在庫のハンドラーにももう一度届くが、そちらは処理済みの記録で捨てる。本番では、送り直す回数の上限と間隔を決め、上限を超えたメッセージはデッドレターに移す。
 - 本の「長く続くワークフローは、外の世界を待つところで分け、イベントでつなぐ」に当たる。本の PlaceOrder は確認メールの送信まで含むが、注文を保存しない例なので、この問題は扱っていない。
 
 ### 本番に持っていくとき
@@ -170,3 +172,5 @@ DB やサービスが分かれていて、1つのトランザクションにで�
   - 同じイベントを2回配信しても、在庫は1回しか減らない
   - 配信済みにする前に落ちてもう一度配信されても、在庫は1回しか減らない
   - 確認メールはコミットの後に1回だけ送られ、OrderPlaced がもう一度届いても2回目は送られない
+  - 送信サービスが受け付けなければ何も記録せず、OrderPlaced は配信済みにならない。後ろのメッセージは同じ回に配信され、次の配信で送り直して1回だけ記録する（在庫は1回しか減らない）
+- 配信の決まり（「あとで送り直す」メッセージは配信済みにしない、後ろのメッセージは止めない、なくなるまで繰り返す配信が止まる）は、テスト用の小さなアウトボックスとハンドラーで確かめる（`OutboxRelayTests.cs`）。

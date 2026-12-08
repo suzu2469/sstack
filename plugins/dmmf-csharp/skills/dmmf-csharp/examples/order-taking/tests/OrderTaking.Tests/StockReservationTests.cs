@@ -12,9 +12,14 @@ namespace OrderTaking.Tests;
 public class StockReservationTests
 {
     // ---- 在庫: ReserveStock ----
+    // テストの名前の後ろは、docs/workflows/reserve-stock.qnt の同じ場合のシナリオ（run）。
+    // 在庫は reserve-stock.qnt の INITIAL_STOCK と同じ形（ウィジェット 10 個と 5 個、ギズモ 100 kg）
 
     private sealed record SavedReservation(IReadOnlyList<StockLevel> Stock, ReserveStockEvent Event);
 
+    private static readonly (string Code, decimal Available)[] InitialStock = [("W1234", 10m), ("W5678", 5m), ("G123", 100m)];
+
+    /// <summary>在庫に記録のない製品は、在庫数 0 として読む</summary>
     private static ReserveStockWorkflow CreateReserveStock(
         List<SavedReservation> saved, params (string Code, decimal Available)[] stock) =>
         ReserveStockImplementation.Create(
@@ -26,32 +31,43 @@ public class StockReservationTests
                 return Task.CompletedTask;
             });
 
-    [Fact]
-    public async Task 在庫が足りれば引き当て_引き当て後の在庫とイベントを保存する()
+    private static async Task<(Result<ReserveStockEvent, ValidationError> Result, List<SavedReservation> Saved)> ReserveAsync(
+        string? orderId, params UnvalidatedReservationLine[] lines)
     {
         var saved = new List<SavedReservation>();
-        var reserveStock = CreateReserveStock(saved, ("W1234", 10m));
+        var result = await CreateReserveStock(saved, InitialStock)(new ReserveStockCommand(orderId, lines));
+        return (result, saved);
+    }
 
-        var result = await reserveStock(new ReserveStockCommand("ORDER-1", [new UnvalidatedReservationLine("W1234", 4m)]));
+    private static UnvalidatedReservationLine Line(string code, decimal quantity) => new(code, quantity);
+
+    [Fact]
+    public async Task 在庫が足りれば引き当て_引き当て後の在庫とイベントを保存する_enoughStockIsReserved()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("W1234", 4m));
 
         var reserveEvent = Assert.IsType<Ok<ReserveStockEvent>>(result.Value).Value;
-        Assert.IsType<StockReserved>(reserveEvent.Value);
-        var level = Assert.Single(Assert.Single(saved).Stock);
+        var reserved = Assert.IsType<StockReserved>(reserveEvent.Value);
+        Assert.Equal(("W1234", 4m), (Assert.Single(reserved.Lines).ProductCode.Value, reserved.Lines[0].Quantity.Value));
+        var single = Assert.Single(saved);
+        var level = Assert.Single(single.Stock); // 引き当てた製品の在庫数だけを書き込む
         Assert.Equal(("W1234", 6m), (level.ProductCode.Value, level.Quantity.Value));
+        Assert.IsType<StockReserved>(single.Event.Value);
     }
 
     [Fact]
-    public async Task 同じ製品の数量は合計して判定し_足りなければ1つも引き当てず_イベントだけを保存する()
+    public async Task ギズモは0_05kgのような小数の重さも引き当てる()
     {
-        var saved = new List<SavedReservation>();
-        var reserveStock = CreateReserveStock(saved, ("W1234", 10m), ("G123", 100m));
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("G123", 0.05m));
 
-        var result = await reserveStock(new ReserveStockCommand("ORDER-1",
-        [
-            new UnvalidatedReservationLine("W1234", 6m),
-            new UnvalidatedReservationLine("W1234", 6m),
-            new UnvalidatedReservationLine("G123", 1m),
-        ]));
+        Assert.IsType<StockReserved>(Assert.IsType<Ok<ReserveStockEvent>>(result.Value).Value.Value);
+        Assert.Equal(99.95m, Assert.Single(Assert.Single(saved).Stock).Quantity.Value);
+    }
+
+    [Fact]
+    public async Task 同じ製品の数量は合計して判定し_足りなければ1つも引き当てず_イベントだけを保存する_summedShortageReservesNothing()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("W1234", 6m), Line("W1234", 6m), Line("G123", 1m));
 
         var reserveEvent = Assert.IsType<Ok<ReserveStockEvent>>(result.Value).Value;
         var failed = Assert.IsType<StockReservationFailed>(reserveEvent.Value);
@@ -60,14 +76,68 @@ public class StockReservationTests
     }
 
     [Fact]
-    public async Task 入力が不正なら何も保存しない()
+    public async Task 在庫に記録のない製品は在庫数0として読むので足りなかったになる_unrecordedProductIsShort()
     {
-        var saved = new List<SavedReservation>();
-        var reserveStock = CreateReserveStock(saved, ("W1234", 10m));
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("W9999", 1m));
 
-        var result = await reserveStock(new ReserveStockCommand("ORDER-1", [new UnvalidatedReservationLine("X1", 1m)]));
+        var failed = Assert.IsType<StockReservationFailed>(Assert.IsType<Ok<ReserveStockEvent>>(result.Value).Value.Value);
+        Assert.Equal(new[] { "W9999" }, failed.ShortProducts.Select(p => p.Value));
+        Assert.Empty(Assert.Single(saved).Stock);
+    }
 
-        Assert.IsType<Err<ValidationError>>(result.Value);
+    [Fact]
+    public async Task 製品コードの形式が正しくなければ検証エラーで_何も保存しない_malformedProductCodeSavesNothing()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("X1", 1m));
+
+        Assert.Equal("ProductCode", Assert.IsType<Err<ValidationError>>(result.Value).Error.FieldName);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task 明細が1つもなければ検証エラーで_何も保存しない_emptyCommandSavesNothing()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1");
+
+        Assert.Equal("Lines", Assert.IsType<Err<ValidationError>>(result.Value).Error.FieldName);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task 数量が0の明細があれば検証エラーで_ほかの明細も引き当てない_zeroQuantityLineSavesNothing()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("W1234", 4m), Line("G123", 0m));
+
+        Assert.Equal("Quantity", Assert.IsType<Err<ValidationError>>(result.Value).Error.FieldName);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task 数量が1000000を超えたら検証エラーで_何も保存しない_quantityOverLimitSavesNothing()
+    {
+        var (result, saved) = await ReserveAsync("ORDER-1", Line("W1234", 1_000_001m));
+
+        Assert.Equal("Quantity", Assert.IsType<Err<ValidationError>>(result.Value).Error.FieldName);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task ギズモの上限はkgで1000000_それを超えなければ在庫と比べて判断する_gizmoLimitIsInKilograms()
+    {
+        var (atLimit, _) = await ReserveAsync("ORDER-1", Line("G123", 1_000_000m));
+        var (overLimit, saved) = await ReserveAsync("ORDER-2", Line("G123", 1_000_000.01m));
+
+        Assert.IsType<StockReservationFailed>(Assert.IsType<Ok<ReserveStockEvent>>(atLimit.Value).Value.Value);
+        Assert.Equal("Quantity", Assert.IsType<Err<ValidationError>>(overLimit.Value).Error.FieldName);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task 注文IDの形式が正しくなければ検証エラー_malformedOrderIdIsValidationError()
+    {
+        var (result, saved) = await ReserveAsync(null, Line("W1234", 1m));
+
+        Assert.Equal("OrderId", Assert.IsType<Err<ValidationError>>(result.Value).Error.FieldName);
         Assert.Empty(saved);
     }
 

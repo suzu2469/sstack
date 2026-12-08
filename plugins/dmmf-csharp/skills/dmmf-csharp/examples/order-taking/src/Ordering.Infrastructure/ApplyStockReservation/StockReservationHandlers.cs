@@ -16,7 +16,7 @@ internal sealed class StockReservedHandler(
     OrderingSession session, ApplyStockReservationWorkflow apply, ILogger<StockReservedHandler> logger)
     : MessageHandler<StockReservedDto>
 {
-    protected override Task HandleAsync(Guid messageId, StockReservedDto reserved) =>
+    protected override Task<HandlingOutcome> HandleAsync(Guid messageId, StockReservedDto reserved) =>
         StockReservationReceiver.ReceiveAsync(session, apply, logger, messageId, InventoryAdapter.ToOutcome(reserved));
 }
 
@@ -25,13 +25,13 @@ internal sealed class StockReservationFailedHandler(
     OrderingSession session, ApplyStockReservationWorkflow apply, ILogger<StockReservationFailedHandler> logger)
     : MessageHandler<StockReservationFailedDto>
 {
-    protected override Task HandleAsync(Guid messageId, StockReservationFailedDto failed) =>
+    protected override Task<HandlingOutcome> HandleAsync(Guid messageId, StockReservationFailedDto failed) =>
         StockReservationReceiver.ReceiveAsync(session, apply, logger, messageId, InventoryAdapter.ToOutcome(failed));
 }
 
 internal static class StockReservationReceiver
 {
-    public static Task ReceiveAsync(
+    public static Task<HandlingOutcome> ReceiveAsync(
         OrderingSession session,
         ApplyStockReservationWorkflow apply,
         ILogger logger,

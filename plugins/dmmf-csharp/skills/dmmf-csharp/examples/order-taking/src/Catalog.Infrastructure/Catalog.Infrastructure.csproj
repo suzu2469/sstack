@@ -17,4 +17,9 @@
     <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
   </ItemGroup>
 
+  <!-- 保存先が登録済みの製品を上書きしないこと（本番の一意制約の代わり）を、テストから直接確かめるため -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="OrderTaking.Tests" />
+  </ItemGroup>
+
 </Project>

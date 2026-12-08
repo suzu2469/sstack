@@ -17,9 +17,10 @@ public sealed record UnvalidatedReservationLine(string? ProductCode, decimal Qua
 public sealed record ReserveStockCommand(string? OrderId, IReadOnlyList<UnvalidatedReservationLine> Lines);
 
 // ---- 出力: イベント ----
-public sealed record ReservationLine(StockProductCode ProductCode, StockQuantity Quantity);
+public sealed record ReservationLine(StockProductCode ProductCode, ReservationQuantity Quantity);
 
-public sealed record StockReserved(OrderReference Order, IReadOnlyList<ReservationLine> Lines);
+/// <summary>引き当てた。明細は1つ以上</summary>
+public sealed record StockReserved(OrderReference Order, NonEmptyList<ReservationLine> Lines);
 
 public sealed record StockReservationFailed(OrderReference Order, IReadOnlyList<StockProductCode> ShortProducts);
 

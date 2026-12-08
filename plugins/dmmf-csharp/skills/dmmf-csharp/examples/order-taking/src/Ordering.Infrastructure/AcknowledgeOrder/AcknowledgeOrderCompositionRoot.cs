@@ -9,6 +9,9 @@ internal static class AcknowledgeOrderCompositionRoot
 {
     public static IServiceCollection AddAcknowledgeOrderWorkflow(this IServiceCollection services)
     {
+        // 外のメール送信サービスのクライアント（本番では送信サービスの SDK を使う実装に差し替える）と、
+        // その答えをワークフローの言葉に変換する EmailSender
+        services.AddScoped<IMailServiceClient, LoggingMailServiceClient>();
         services.AddScoped<EmailSender>();
 
         // 保存の依存（OrderStore.SaveAcknowledgmentAsync）だけが自分で SaveChanges を呼ぶ。

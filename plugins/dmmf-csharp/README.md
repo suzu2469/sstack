@@ -33,5 +33,5 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、C# 15（.NET 1
 
 ## 注意
 
-- 同梱のお手本コードは、作成時の環境に .NET 11 SDK がなかったためコンパイル未確認です。最初に `dotnet test` を通してください
+- 同梱のお手本コードは、`dotnet test` と Host のビルドが .NET 11 SDK（Docker の `mcr.microsoft.com/dotnet/sdk:11.0`）で通ることを確認しています
 - フックは grep による簡易チェックなので、誤検出や見逃しがあります。正確な検出には Roslyn アナライザーが必要です

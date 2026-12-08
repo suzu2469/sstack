@@ -1,3 +1,5 @@
+using SharedKernel;
+
 namespace Ordering.Domain.Common;
 
 // 注文のライフサイクル（ルール4: 状態ごとに別の型）。
@@ -18,13 +20,14 @@ public sealed record PricedOrderLine(
     OrderQuantity Quantity,
     Price LinePrice);
 
+/// <summary>価格計算済みの注文。明細は1つ以上（明細のない注文は受け付けない）</summary>
 public sealed record PricedOrder(
     OrderId OrderId,
     CustomerInfo CustomerInfo,
     Address ShippingAddress,
     Address BillingAddress,
     BillingAmount AmountToBill,
-    IReadOnlyList<PricedOrderLine> Lines);
+    NonEmptyList<PricedOrderLine> Lines);
 
 // ---- 注文の状態 ----
 

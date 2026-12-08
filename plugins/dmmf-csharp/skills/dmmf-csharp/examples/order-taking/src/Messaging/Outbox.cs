@@ -19,6 +19,23 @@ public interface IOutboxSource
     void MarkDispatched(Guid messageId);
 }
 
+// ---- ハンドラーの答え ----
+
+/// <summary>メッセージを処理し終えた（ドメインのエラーで何も反映しなかった場合も含む）</summary>
+public sealed record Handled;
+
+/// <summary>
+/// あとで送り直してほしい（送信サービスが受け付けなかったなど、もう一度届けば処理できる見込みがある）。
+/// メッセージは配信済みにならず、次の配信でもう一度届く。
+/// </summary>
+public sealed record RetryLater(string Reason);
+
+/// <summary>
+/// ハンドラーの答え。「あとで送り直す」は例外ではなく値で返す。
+/// 例外はインフラの障害だけに使う（そのときもメッセージは配信済みにならず、次の配信でもう一度届く）。
+/// </summary>
+public union HandlingOutcome(Handled, RetryLater);
+
 /// <summary>
 /// イベントハンドラー。同じメッセージが2回以上届くことがある（少なくとも1回の配信）ので、
 /// 実装は冪等にする（Inbox.ReceiveOnceAsync を使い、処理済みのメッセージ ID を、状態の保存と同じトランザクションで記録する）。
@@ -28,7 +45,7 @@ public interface IMessageHandler
 {
     bool CanHandle(object payload);
 
-    Task HandleAsync(OutboxMessage message);
+    Task<HandlingOutcome> HandleAsync(OutboxMessage message);
 }
 
 /// <summary>特定のイベント DTO を受け取るハンドラーの基底クラス</summary>
@@ -36,7 +53,7 @@ public abstract class MessageHandler<TEvent> : IMessageHandler where TEvent : cl
 {
     public bool CanHandle(object payload) => payload is TEvent;
 
-    public Task HandleAsync(OutboxMessage message) => HandleAsync(message.Id, (TEvent)message.Payload);
+    public Task<HandlingOutcome> HandleAsync(OutboxMessage message) => HandleAsync(message.Id, (TEvent)message.Payload);
 
-    protected abstract Task HandleAsync(Guid messageId, TEvent @event);
+    protected abstract Task<HandlingOutcome> HandleAsync(Guid messageId, TEvent @event);
 }

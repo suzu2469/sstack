@@ -1,4 +1,5 @@
 using Catalog.Domain.Common;
+using Catalog.Domain.RegisterProduct;
 
 namespace Catalog.Infrastructure;
 
@@ -18,10 +19,8 @@ internal sealed class ProductStorage(ProductStore store)
     // ProductCodeExists に合うメソッド
     public bool Exists(CatalogProductCode productCode) => store.Find(productCode.Value) is not null;
 
-    // SaveProduct に合うメソッド
-    public Task SaveAsync(Product product)
-    {
-        store.Save(ProductMapping.ToRecord(product));
-        return Task.CompletedTask;
-    }
+    // SaveProduct に合うメソッド: 製品コードがまだ登録されていないときだけ追加する（上書きしない）
+    public Task<SaveProductResult> AddIfAbsentAsync(Product product) =>
+        Task.FromResult<SaveProductResult>(
+            store.TryAdd(ProductMapping.ToRecord(product)) ? new ProductAdded() : new ProductCodeTaken());
 }

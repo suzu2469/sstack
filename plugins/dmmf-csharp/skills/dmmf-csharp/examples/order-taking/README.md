@@ -65,6 +65,7 @@ tests/
 | パス | 内容 | ルール |
 |---|---|---|
 | `src/SharedKernel/Result.cs` | `union Result<T, E>`、Map/Bind、LINQ クエリ構文用の Select/SelectMany、Traverse | 6, 13 |
+| `src/SharedKernel/NonEmptyList.cs` | 1つ以上の要素を持つリスト（明細は1つ以上、を型で表す） | 3, 13 |
 | `src/SharedKernel/Validation.cs` | `ValidationError` と、制約付きの型を作るヘルパー | 1, 13 |
 | `src/Ordering.Domain/Common/SimpleTypes.cs` | 制約付きの単純型（`String50`、`EmailAddress`、`ProductCode` など） | 1, 2, 3 |
 | `src/Ordering.Domain/PlaceOrder/PublicTypes.cs` | ワークフローの入力・出力イベント・エラー・依存の型 | 2, 5, 7 |
@@ -75,20 +76,20 @@ tests/
 | `src/Ordering.Infrastructure/OrderingModule.cs` | 注文コンテキストの入口（`AddOrdering()`、`MapOrderingEndpoints()`） | 7, 14 |
 | `src/Ordering.Infrastructure/PlaceOrder/PlaceOrderCompositionRoot.cs` | DI でインフラを解決し、ワークフローの delegate を組み立てて登録 | 7 |
 | `src/Ordering.Infrastructure/PlaceOrder/CatalogAdapter.cs` | 腐敗防止層。カタログの `ICatalogQueries` を注文の delegate 型に変換 | 12 |
-| `src/Ordering.Infrastructure/PlaceOrder/ExternalServices.cs` | 外部サービスの仮実装（住所確認、メール送信） | 7 |
+| `src/Ordering.Infrastructure/PlaceOrder/ExternalServices.cs` | 外部サービスの仮実装（住所確認） | 7 |
 | `src/Ordering.Infrastructure/PlaceOrder/OrderFormDto.cs`、`EventMapping.cs` | HTTP の入力 DTO と、ドメイン型 → 契約・応答 DTO の変換 | 8 |
 | `src/Catalog.Contracts/CatalogQueries.cs` | カタログの公開契約（`ProductSummary`、`ICatalogQueries`） | 12 |
 | `src/Catalog.Domain/Common/ProductAccessPolicy.cs` | 誰が何を見てよいか・してよいかのポリシー（純粋関数） | 11 |
-| `src/Catalog.Domain/RegisterProduct/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド） | 11 |
-| `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・可視性・割引のルールがあるのでワークフロー（クエリ） | 11 |
+| `src/Catalog.Domain/RegisterProduct/` | 製品の登録。権限の確認・重複の確認・イベントがあるのでワークフロー（コマンド）。保存は「製品コードがまだ登録されていないときだけ追加する」で、登録済みの製品を上書きしない | 11 |
+| `src/Catalog.Domain/QuotePrice/` | 見積もり。状態は変えないが、検証・見積もれる製品（公開中だけ。誰が頼んでも同じ）の判定・割引（0.01 未満は切り捨て）のルールがあるのでワークフロー（クエリ） | 11 |
 | `src/Catalog.Domain/Queries/ProductQueries.cs` | 製品一覧・詳細。見てよいものを絞り込むだけなので薄いクエリ（読み込みを受け取る小さな関数）。ポリシーは必ず通す | 11 |
-| `src/Catalog.Infrastructure/ProductStorage.cs` | ワークフローと薄いクエリの保存・読み込みの依存の実装 | 7 |
+| `src/Catalog.Infrastructure/ProductStorage.cs`、`ProductStore.cs` | ワークフローと薄いクエリの保存・読み込みの依存の実装。製品の追加は、確認と追加を1回の操作で行う（本番では製品コードの一意制約） | 7 |
 | `src/Catalog.Infrastructure/CatalogQueries.cs` | 他のコンテキストに公開する問い合わせ（契約の形との変換だけ） | 12 |
 | `src/Catalog.Infrastructure/CatalogModule.cs` | カタログの入口（`AddCatalog()`、`MapCatalogEndpoints()`） | 7, 14 |
 | `src/Ordering.Domain/Common/OrderLifecycle.cs` | 注文の状態（引き当て待ち → 確定 / 取り消し）と価格計算済みの注文 | 4, 15 |
 | `src/Ordering.Domain/ApplyStockReservation/` | 在庫の引き当て結果を注文に反映するワークフロー | 15 |
 | `src/Ordering.Domain/AcknowledgeOrder/` | 確認メールを送るワークフロー。注文の保存とは別のワークフローにし、OrderPlaced を受けて動く。送ったかどうかの記録で2回目を防ぐ | 7, 15 |
-| `src/Ordering.Infrastructure/AcknowledgeOrder/` | 自分の OrderPlaced の受け取り（外部への副作用を含むので ReceiveOnceAsync で包まない）、メール送信の実装、登録 | 7, 15 |
+| `src/Ordering.Infrastructure/AcknowledgeOrder/` | 自分の OrderPlaced の受け取り（外部への副作用を含むので ReceiveOnceAsync で包まない。送信サービスが受け付けなかったら「あとで送り直す」と答える）、メール送信の実装（送信サービスのクライアント `IMailServiceClient` の答えをワークフローの言葉に変換する）、登録 | 7, 15 |
 | `src/Ordering.Infrastructure/OrderStore.cs` | ワークフローの保存・読み込みの依存の実装（注文の保存とイベントのアウトボックスへの記録を1つのトランザクションで） | 7, 15 |
 | `src/Ordering.Infrastructure/OrderingSession.cs` | リクエスト・メッセージごとの読み書き（本番では Scoped の `DbContext`）。`SaveChangesAsync` でまとめて反映 | 15 |
 | `src/Ordering.Infrastructure/ApplyStockReservation/` | 在庫のイベントの受け取り（変換・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
@@ -96,13 +97,14 @@ tests/
 | `src/Inventory.Domain/ReserveStock/` | 在庫を引き当てるワークフロー（全部引き当てるか、まったく引き当てないか） | 15 |
 | `src/Inventory.Infrastructure/StockStore.cs` | 在庫の読み込み・保存の依存の実装 | 7 |
 | `src/Inventory.Infrastructure/OrderPlacedHandler.cs` | 注文の OrderPlaced の受け取り（変換・重複の除外・ワークフローの呼び出しだけ）と腐敗防止層 | 12, 15 |
-| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`）、ハンドラーの基底クラス、重複の除外（`Inbox.ReceiveOnceAsync`） | 15 |
+| `src/Messaging/` | アウトボックス、配信（`OutboxRelay`。ハンドラーがすべて処理し終え、どれも「あとで送り直す」（`RetryLater`）と答えなかったメッセージだけを配信済みにする）、ハンドラーの基底クラス、重複の除外（`Inbox.ReceiveOnceAsync`） | 15 |
 | `src/Host/Program.cs` | 各コンテキストの登録とエンドポイントを呼ぶだけ | 14 |
 | `tests/OrderTaking.Tests/PlaceOrderTests.cs` | ワークフローのテスト（コンテナもモックライブラリも使わない） | — |
-| `tests/OrderTaking.Tests/AcknowledgeOrderTests.cs` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録しない） | 7 |
+| `tests/OrderTaking.Tests/AcknowledgeOrderTests.cs` | 確認メールのワークフローのテスト（送る、すでに送ってあれば送らない、送れなかったら記録せず、送り直したら送って記録する） | 7 |
 | `tests/OrderTaking.Tests/CatalogTests.cs` | カタログのワークフローとポリシーのテスト | 11 |
 | `tests/OrderTaking.Tests/StockReservationTests.cs` | 在庫の引き当てと、その結果の反映のワークフローのテスト | 15 |
-| `tests/OrderTaking.Tests/CrossContextFlowTests.cs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等）のテスト | 15 |
+| `tests/OrderTaking.Tests/CrossContextFlowTests.cs` | 注文 → 在庫 → 注文の流れ（アウトボックスの配信、冪等、確認メールの送り直し）のテスト | 15 |
+| `tests/OrderTaking.Tests/OutboxRelayTests.cs` | 配信の決まり（「あとで送り直す」メッセージは配信済みにしない、後ろのメッセージは止めない、なくなるまで繰り返す配信が止まる）のテスト | 15 |
 | `tests/OrderTaking.Tests/CompositionRootTests.cs` | DI の登録が解決できるか、ライフタイムの不整合がないか | 7 |
 | `tests/OrderTaking.Tests/ArchitectureTests.cs` | 依存の向きの検査 | 7, 12, 14 |
 
@@ -115,5 +117,5 @@ tests/
 
 ## 注意
 
-- 作成時の環境に .NET 11 SDK がなかったため、**コンパイルとテストは未実行**です。最初に `dotnet test` を通してください。
+- `dotnet test tests/OrderTaking.Tests` と `dotnet build src/Host` が .NET 11 SDK（Docker の `mcr.microsoft.com/dotnet/sdk:11.0`）で通ることを確認しています。
 - NuGet パッケージのバージョンは作成時点のものです。必要に応じて更新してください。

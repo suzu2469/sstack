@@ -21,13 +21,15 @@ public static class Inbox
     /// 処理済みの記録は、ワークフローの保存（保存の依存の中の SaveChangesAsync）と同じトランザクションで反映される。
     /// ワークフローが保存しなかったとき（ドメインのエラー）は、最後に処理済みの記録だけを反映する。
     /// handle が例外を投げたら何も反映されず、メッセージはもう一度配信される。
+    /// 処理済みの記録で2回目を捨てるので、ここを通るハンドラーは「あとで送り直す」と答えない（いつも Handled）。
     /// </summary>
-    public static async Task ReceiveOnceAsync(IInbox inbox, Guid messageId, Func<Task> handle)
+    public static async Task<HandlingOutcome> ReceiveOnceAsync(IInbox inbox, Guid messageId, Func<Task> handle)
     {
-        if (inbox.IsProcessed(messageId)) return;
+        if (inbox.IsProcessed(messageId)) return new Handled();
 
         inbox.MarkProcessed(messageId);
         await handle();
         await inbox.SaveChangesAsync();
+        return new Handled();
     }
 }

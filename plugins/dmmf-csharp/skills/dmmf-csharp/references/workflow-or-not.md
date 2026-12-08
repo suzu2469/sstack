@@ -38,12 +38,11 @@ async command =>
         from code in EnsureUnique(productCodeExists, product.Code)            // 周辺のデータから見た判定
         select product;
 
-    return await registrable.MapAsync(async product =>
-    {
-        await saveProduct(product);                                           // 保存もワークフローの中で
-        return new ProductRegistered(product);                                // イベントを返す
-    });
+    return await registrable.BindAsync(async product =>
+        ToRegistered(product, await saveProduct(product)));                   // 保存もワークフローの中で。追加できたらイベントを返す
 };
+// 保存（SaveProduct）は「製品コードがまだ登録されていないときだけ追加する」。登録済みなら ProductCodeTaken を返し、
+// ワークフローは DuplicateProductCode で終わる（確認の後に、同時に進んだ登録が先に保存した場合の最後の守り）
 ```
 
 ### クエリでもワークフローにする条件
@@ -57,16 +56,16 @@ async command =>
 クエリのワークフローの形は、コマンドとほぼ同じ。違いは、出力がイベントではなく読み取りの結果であることと、状態を変えないこと。
 
 ```csharp
-// Catalog.Domain/QuotePrice — クエリだが、検証・可視性・割引のルールがあるのでワークフロー
-public sealed record QuotePriceQuery(Actor Actor, IReadOnlyList<UnvalidatedQuoteLine> Lines);
+// Catalog.Domain/QuotePrice — クエリだが、検証・見積もれる製品の判定・割引のルールがあるのでワークフロー
+public sealed record QuotePriceQuery(IReadOnlyList<UnvalidatedQuoteLine> Lines);   // 見積もりは誰が頼んでも同じなので Actor はない
 public union QuotePriceError(ValidationError, ProductNotFound);
 public delegate Product? FindProduct(CatalogProductCode productCode);   // 依存（読み込み）
 public delegate Result<PriceQuote, QuotePriceError> QuotePriceWorkflow(QuotePriceQuery query);
 
 query =>
     from lines in EnsureNotEmpty(query.Lines)
-    from quoteLines in lines.Traverse(line => PriceLine(findProduct, query.Actor, line))
-    select CreateQuote(quoteLines);   // 小計が 1000 以上なら 5% 引き
+    from quoteLines in lines.Traverse(line => PriceLine(findProduct, line))   // 公開中の製品だけ（ProductAccessPolicy.IsOrderable）
+    select CreateQuote(quoteLines);   // 小計が 1000 以上なら 5% 引き（0.01 未満は切り捨て）
 ```
 
 ### 薄いクエリ

@@ -23,5 +23,11 @@ internal sealed class ProductStore
     public IReadOnlyList<ProductRecord> All() =>
         products.Values.OrderBy(p => p.ProductCode).ToList();
 
-    public void Save(ProductRecord product) => products[product.ProductCode] = product;
+    /// <summary>
+    /// 製品コードがまだ登録されていないときだけ追加する。追加したら true、登録済みなら何も変えずに false（上書きしない）。
+    /// 確認と追加を1回の呼び出し（ConcurrentDictionary.TryAdd）で行うので、同時に2つの登録が来ても、追加できるのは1つだけ。
+    /// 本番の DB では、製品コードを主キー（一意制約）にして INSERT し、一意制約の違反を false として返す。
+    /// 「あるか確かめてから書く」の2回の呼び出しに分けない（間に別の登録が入れる）。
+    /// </summary>
+    public bool TryAdd(ProductRecord product) => products.TryAdd(product.ProductCode, product);
 }
