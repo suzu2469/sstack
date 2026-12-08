@@ -1,4 +1,4 @@
-// 流れは docs/workflows/reserve-stock.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/reserve-stock.md（ワークフローの文書）、守る性質は docs/workflows/reserve-stock.qnt（形式仕様）。型より先にそちらを読む。
 namespace Inventory.Domain.ReserveStock
 
 open SharedKernel

@@ -1,4 +1,4 @@
-// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）、守る性質は docs/workflows/acknowledge-order.qnt（形式仕様）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { FindOrder, PricedOrder } from "../common/order-lifecycle";
 import type { EmailAddress, OrderId } from "../common/simple-types";

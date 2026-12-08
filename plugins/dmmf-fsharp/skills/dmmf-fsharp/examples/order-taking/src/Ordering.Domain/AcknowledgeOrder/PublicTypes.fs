@@ -1,4 +1,4 @@
-// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/acknowledge-order.md（ワークフローの文書）、守る性質は docs/workflows/acknowledge-order.qnt（形式仕様）。型より先にそちらを読む。
 namespace Ordering.Domain.AcknowledgeOrder
 
 open Ordering.Domain.Common

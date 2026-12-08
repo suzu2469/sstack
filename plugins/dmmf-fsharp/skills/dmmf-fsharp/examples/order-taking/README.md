@@ -7,7 +7,7 @@
 どのワークフローも「読み込み → 判断 → 保存」までを自分で行い、I/O は依存の関数を通します。Infrastructure には、依存の実装・変換・トランザクションなどの技術的な処理・組み立てだけを書いています（ルール7）。
 Result の合成には FsToolkit.ErrorHandling の `result { }` / `asyncResult { }` を使っています。
 コーディングエージェントには「新しいコードはこのリポジトリに倣って書くこと」と指示して使います。
-読むときは、まずワークフローの文書（`docs/workflows/README.md`）で流れとイベントのつながりを掴み、それからコードを読みます。
+読むときは、まずワークフローの文書と形式仕様（`docs/workflows/README.md` から辿る `.md` と `.qnt`）で流れ・イベントのつながり・守る性質を掴み、それからコードを読みます。
 
 ```sh
 dotnet test tests/OrderTaking.Tests

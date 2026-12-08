@@ -4,6 +4,7 @@
 - 種類: コマンドのワークフロー
 - 起動: StockReserved / StockReservationFailed（在庫コンテキストのイベント。腐敗防止層で注文の言葉に変換してから渡す）
 - 操作する人と権限: なし（システムが動かす）
+- 形式仕様: [apply-stock-reservation.qnt](apply-stock-reservation.qnt)（状態の遷移と守る性質。Quint で検査する）
 
 ## 流れ
 

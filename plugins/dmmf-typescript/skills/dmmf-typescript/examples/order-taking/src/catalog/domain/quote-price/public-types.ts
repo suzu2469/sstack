@@ -1,4 +1,4 @@
-// 流れは docs/workflows/quote-price.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/quote-price.md（ワークフローの文書）、守る性質は docs/workflows/quote-price.qnt（形式仕様）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { ValidationError } from "../../../shared-kernel/validation";
 import type { Actor, Product } from "../common/catalog-types";

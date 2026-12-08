@@ -4,6 +4,7 @@
 - 種類: コマンドのワークフロー
 - 起動: `POST /products`
 - 操作する人と権限: カタログ管理者だけ（業務上の権限なので、ワークフローの最初のステップで判定する）
+- 形式仕様: [register-product.qnt](register-product.qnt)（状態の遷移と守る性質。Quint で検査する）
 
 ## 流れ
 

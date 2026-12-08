@@ -7,14 +7,14 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、TypeScript で
 | 種類 | 名前 | 役割 |
 |---|---|---|
 | スキル | `dmmf-typescript` | TypeScript のドメインコードを書く・直す・レビューするときに自動で読み込まれるルール集。お手本コード（本の注文ワークフロー）、TypeScript のつまずきやすい点、チェックリスト、プロジェクト設定を同梱 |
-| スキル | `/dmmf-ts-design` | 新しいワークフローの流れを文書（`docs/workflows/`）に書き、確認待ちで止まる。承認後に型と実装をまとめて書いて確かめる。例: `/dmmf-ts-design 注文をキャンセルする` |
+| スキル | `/dmmf-ts-design` | 新しいワークフローの流れを文書と Quint の形式仕様（`docs/workflows/`）に書いて検査し、開発者の合意を待って止まる。合意の後は確認せずに、型・実装・テストを最後まで書いて確かめる。例: `/dmmf-ts-design 注文をキャンセルする` |
 | スキル | `/dmmf-ts-review` | 未コミットの変更（または指定したファイル）をレビュー用エージェントでチェックし、修正を手伝う |
 | エージェント | `dmmf-ts-reviewer` | 読み取り専用のレビュアー。違反をルール番号・ファイルと行・修正案付きで報告する |
 | フック | 編集後の簡易チェック | `.ts` / `.tsx` ファイルの編集後に grep で違反の疑い（switch の `default`、ドメインでの `as` キャスト・`Date.now()`・`console`・`throw`・`let`・`class`、contracts からの domain の import など）を調べてエージェントに伝える |
 
 ## 使い方
 
-1. 新しいワークフローは `/dmmf-ts-design <説明>` でワークフローの文書から設計し、文書を確認して承認する（承認後、型と実装はまとめて書かれる）
+1. 新しいワークフローは `/dmmf-ts-design <説明>` でワークフローの文書と形式仕様（Quint）から設計し、仕様と文書を見て合意する。確認を求められるのはこの1回だけで、合意の後は型・実装・テストが最後まで書かれる。形式仕様の検査には Node.js が要る（`npx @informalsystems/quint@0.35.0`。`skills/dmmf-typescript/references/formal-spec.md`）
 2. 実装後やコミット前に `/dmmf-ts-review` でレビューする
 3. コンテキストごとに `src/<ctx>/contracts`・`domain`・`infrastructure` の3つのフォルダーをそろえる（`skills/dmmf-typescript/references/project-structure.md`）
 4. コマンドは原則ワークフロー、クエリもルールがあればワークフローにする（薄いクエリも domain に置き、ポリシーは必ず通す）。ワークフローは保存まで行い、infrastructure には依存の実装と変換だけを書く。別のコンテキストのものは腐敗防止層でつなぐ（`skills/dmmf-typescript/references/workflow-or-not.md`、`cross-context.md`）

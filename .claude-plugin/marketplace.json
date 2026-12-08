@@ -10,17 +10,17 @@
     {
       "name": "dmmf-csharp",
       "source": "./plugins/dmmf-csharp",
-      "description": "C# 15（union 型）版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "description": "C# 15（union 型）版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     },
     {
       "name": "dmmf-fsharp",
       "source": "./plugins/dmmf-fsharp",
-      "description": "F# 版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "description": "F# 版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     },
     {
       "name": "dmmf-typescript",
       "source": "./plugins/dmmf-typescript",
-      "description": "TypeScript 版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "description": "TypeScript 版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// 流れは docs/workflows/register-product.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/register-product.md（ワークフローの文書）、守る性質は docs/workflows/register-product.qnt（形式仕様）。型より先にそちらを読む。
 namespace Catalog.Domain.RegisterProduct
 
 open SharedKernel

@@ -1,4 +1,4 @@
-// 流れは docs/workflows/place-order.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/place-order.md（ワークフローの文書）、守る性質は docs/workflows/place-order.qnt（形式仕様）。型より先にそちらを読む。
 namespace Ordering.Domain.PlaceOrder
 
 open Ordering.Domain.Common
@@ -6,7 +6,6 @@ open SharedKernel
 
 // =====================================================================
 // 「注文を受け付ける」ワークフローの公開型
-// 作業手順の1ステップ目では、このファイルと InternalTypes.fs だけを書いて確認を取る。
 // =====================================================================
 
 // ---- 入力: 未検証の注文 ----

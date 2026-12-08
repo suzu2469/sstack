@@ -8,7 +8,15 @@ Scott Wlaschin『Domain Modeling Made Functional』の流儀を、コーディ�
 | [`dmmf-fsharp`](plugins/dmmf-fsharp) | F#（FsToolkit.ErrorHandling） | ルールのスキル、`/dmmf-fs-design`、`/dmmf-fs-review`、`dmmf-fs-reviewer` エージェント、`.fs` 編集後の簡易チェック |
 | [`dmmf-typescript`](plugins/dmmf-typescript) | TypeScript（ブランド型、自前の Result、ESLint、dependency-cruiser） | ルールのスキル、`/dmmf-ts-design`、`/dmmf-ts-review`、`dmmf-ts-reviewer` エージェント、`.ts` 編集後の簡易チェック |
 
-どれも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを同梱しています。
+どれも、本の「注文を受け付ける（PlaceOrder）」ワークフローを書いたお手本コードを、ワークフローの文書と形式仕様（Quint）つきで同梱しています。
+
+## 設計の流れ（全言語共通）
+
+1. 型や実装より先に、ワークフローの文書（`docs/workflows/<名前>.md`）と Quint の形式仕様（`docs/workflows/<名前>.qnt`）を書き、`quint test` と `quint run` で検査する
+2. 仕様と文書を開発者に見せて、合意を取る。開発者に確認するのはこの1回だけ
+3. 合意の後は確認を求めず、型・実装・テストを最後まで書き、チェックを通してから報告する。途中で仕様と合わないことが分かったら、仕様と文書を直して検査を通し直し、報告に書く
+
+形式仕様の検査には Node.js が要ります（`npx @informalsystems/quint@0.35.0`。インストールは不要）。書き方は各プラグインの `references/formal-spec.md` にあります。
 
 ## インストール（Claude Code）
 
@@ -41,6 +49,8 @@ Claude Code との違い:
 - Hermes のスキル一覧に出るのは、description の1行目の短い説明（56文字まで）です。
 
 `agents/*-reviewer.md` を直したら、`scripts/hermes-compat.sh` を実行して写しをそろえてください。CI が写しのずれと description の長さを検査します。
+
+お手本の文書や形式仕様（`examples/order-taking/docs/workflows/`）を直したら、3つのお手本を同じ内容にそろえ、`scripts/check-specs.sh` を実行してください。CI も同じ検査（3つが同じか、各仕様の見出しに書いた `quint` のコマンドが通るか）をします。
 
 ## ルール（全言語共通）
 

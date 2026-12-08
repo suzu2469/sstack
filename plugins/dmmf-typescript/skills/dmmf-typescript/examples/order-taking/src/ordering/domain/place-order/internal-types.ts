@@ -32,7 +32,7 @@ export type ValidatedOrder = {
   readonly lines: readonly ValidatedOrderLine[];
 };
 
-// ルール5: 各ステップも関数の型として先に宣言する（設計段階ではここまで書いて確認を取る）
+// ルール5: 各ステップも関数の型として先に宣言する
 // 依存を先に受け取り、データを受け取る関数を返す（カリー化）。
 
 export type ValidateOrder = (

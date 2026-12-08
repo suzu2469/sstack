@@ -17,13 +17,14 @@ metadata:
 Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践するためのルール。ドメイン層のコードを書く・変更する・レビューするときは必ず従う。
 
 同梱資料（このスキルのディレクトリからの相対パス）:
-- `examples/order-taking/` — 本の注文ワークフローを C# 15 で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `docs/workflows/README.md` と `docs/workflows/place-order.md`、 `src/Ordering.Domain/PlaceOrder/PublicTypes.cs` と `Workflow.cs`、`Common/SimpleTypes.cs` を読む
+- `examples/order-taking/` — 本の注文ワークフローを C# 15 で書いたお手本。**新しいコードは必ずこれに倣う。** 書き始める前に、少なくとも `docs/workflows/README.md` と `docs/workflows/place-order.md`・`place-order.qnt`、 `src/Ordering.Domain/PlaceOrder/PublicTypes.cs` と `Workflow.cs`、`Common/SimpleTypes.cs` を読む
 - `references/union-types.md` — C# 15 の union 型の注意点
 - `references/checklist.md` — レビューチェックリスト
 - `references/project-structure.md` — プロジェクト構成（コンテキストごとの Contracts / Domain / Infrastructure）と依存の向き
 - `references/project-setup.md` — ビルド設定・禁止 API・アーキテクチャテストの入れ方
 - `references/composition-root.md` — .NET の DI で合成ルートを組み立てる方法
-- `references/workflow-document.md` — ワークフローの文書の書き方（型や実装より先に書き、承認をもらう）
+- `references/workflow-document.md` — ワークフローの文書の書き方（型や実装より先に書く）
+- `references/formal-spec.md` — Quint の形式仕様の書き方と検査（型や実装より先に書き、文書と一緒に開発者と合意する。合意の後は確認せずに最後まで書く）
 - `references/workflow-or-not.md` — ワークフローにするか、しないかの判断基準
 - `references/cross-context.md` — ワークフローやコンテキストをまたぐ依存の扱い方
 - `references/cross-context-updates.md` — 1つのリクエストで複数のコンテキストを更新したいときの扱い方（イベント、アウトボックス、冪等、サガ）
@@ -31,10 +32,10 @@ Scott Wlaschin『Domain Modeling Made Functional』の原則を C# 15 で実践�
 ## 作業手順（必須）
 
 1. **ワークフローにすべきかを判断する。** ルール11に従う。コマンドは原則ワークフローにする。クエリも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローにする。「見てよいものを絞り込んで返すだけ」のクエリだけを、ポリシーを通す薄いクエリ（Domain の小さな関数）として作る。
-2. **ワークフローの文書を書く。** 新しいワークフローや流れが変わる修正では、型や実装より先に `docs/workflows/<ワークフロー名>.md` に流れ（入力・出力・失敗・保存・ステップ・依存・イベントのつながり）を書く。書き方は `references/workflow-document.md`、手順は `/dmmf-design`。用語はユビキタス言語（`docs/glossary.md` があればそれ）に合わせる。
-3. **文書をユーザーに見せて承認を取る。** 承認はこの1回だけ。型だけを先に見せて承認を待つことはしない（型は実装と合わせて見ないとレビューしきれないため。ユーザーが型も先に見たいと言ったときは除く）。GitHub でレビューしてもらう場合は、文書をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。レビュー中に決まった修正は、同じブランチに追加のコミットで載せる。
-4. **承認の後、型と実装をまとめて書く。** 文書の1行が型や関数の1つに対応するように書き、型のファイルの先頭に文書へのパスをコメントで書く。途中で文書と合わないことが分かったら、文書を直して報告で知らせる。
-5. `dotnet build` と `dotnet test`を実行し、`references/checklist.md` で自己点検して、違反を直してから報告する。報告には、文書のステップと実装の関数・型の対応を書く。大きな変更では `dmmf-reviewer` エージェントにレビューさせる。
+2. **ワークフローの文書と形式仕様を書く。** 新しいワークフローや流れが変わる修正では、型や実装より先に `docs/workflows/<ワークフロー名>.md` に流れ（入力・出力・失敗・保存・ステップ・依存・イベントのつながり）を書き、同じ流れを Quint の形式仕様 `docs/workflows/<ワークフロー名>.qnt` に書いて、`quint test` と `quint run` を通す。書き方は `references/workflow-document.md` と `references/formal-spec.md`、手順は `/dmmf-design`。用語はユビキタス言語（`docs/glossary.md` があればそれ）に合わせる。
+3. **仕様と文書を開発者に見せて合意を取る。** 開発者に確認するのはこの1回だけ。守る性質・シナリオ・検査の結果・決めてほしいことをここで全部出す。GitHub でレビューしてもらう場合は、文書と仕様をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。レビュー中に決まった修正は、同じブランチに追加のコミットで載せる。
+4. **合意の後は、開発者に確認せずに最後まで書く。** 型・実装・テストをまとめて書く（型だけを見せて待たない）。仕様と文書の1行が型や関数の1つに対応するように書き、型のファイルの先頭に文書と仕様へのパスをコメントで書く。仕様のシナリオと同じ場合を単体テストにも書く。途中で仕様と合わないことが分かっても止まらず、先に仕様と文書を直して検査を通し直し、報告の先頭に書く。
+5. `dotnet build` と `dotnet test`と、仕様の `quint test`・`quint run` を実行し、`references/checklist.md` で自己点検して、違反を直してから報告する。報告には、合意から変えた点、仕様・文書のステップと実装の関数・型の対応、シナリオと単体テストの対応を書く。大きな変更では `dmmf-reviewer` エージェントにレビューさせ、指摘も開発者に聞かずに扱う（合意した仕様の範囲で直せるものは直し、仕様を変える必要があるものは報告に提案として書く）。
 
 ## ルール
 

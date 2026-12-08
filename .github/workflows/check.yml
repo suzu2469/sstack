@@ -10,3 +10,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/hermes-compat.sh --check
+
+  formal-specs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Quint は初回に Rust の評価器を GitHub から取ってくる。取りに行く回数を減らすため、置き場所をキャッシュする
+      - uses: actions/cache@v4
+        with:
+          path: ~/.quint
+          key: quint-0.35.0-${{ runner.os }}
+      - run: bash scripts/check-specs.sh

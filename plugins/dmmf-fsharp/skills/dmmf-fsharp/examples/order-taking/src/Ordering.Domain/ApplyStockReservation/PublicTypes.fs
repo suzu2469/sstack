@@ -1,4 +1,4 @@
-// 流れは docs/workflows/apply-stock-reservation.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/apply-stock-reservation.md（ワークフローの文書）、守る性質は docs/workflows/apply-stock-reservation.qnt（形式仕様）。型より先にそちらを読む。
 namespace Ordering.Domain.ApplyStockReservation
 
 open Ordering.Domain.Common

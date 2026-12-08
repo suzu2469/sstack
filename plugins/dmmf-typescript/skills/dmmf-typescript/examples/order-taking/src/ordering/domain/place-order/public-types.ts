@@ -1,4 +1,4 @@
-// 流れは docs/workflows/place-order.md（ワークフローの文書）。型より先にそちらを読む。
+// 流れは docs/workflows/place-order.md（ワークフローの文書）、守る性質は docs/workflows/place-order.qnt（形式仕様）。型より先にそちらを読む。
 import type { Result } from "../../../lib/result";
 import type { Address } from "../common/compound-types";
 import type { PendingStockOrder, PricedOrder } from "../common/order-lifecycle";
@@ -7,7 +7,6 @@ import type { ValidationError } from "../../../shared-kernel/validation";
 
 // =====================================================================
 // 「注文を受け付ける」ワークフローの公開型
-// 作業手順の1ステップ目では、このファイルと internal-types.ts だけを書いて確認を取る。
 // =====================================================================
 
 // ---- 入力: 未検証の注文 ----
