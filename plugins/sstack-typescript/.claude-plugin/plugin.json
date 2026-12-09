@@ -1,0 +1,15 @@
+{
+  "name": "sstack-typescript",
+  "version": "0.9.0",
+  "description": "sstack（『Domain Modeling Made Functional』のエッセンスを取り込んだ独自のスキル集）を TypeScript で守らせるためのルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック",
+  "keywords": [
+    "typescript",
+    "nodejs",
+    "ddd",
+    "functional",
+    "domain-modeling"
+  ],
+  "author": {
+    "name": "suzu2469"
+  }
+}

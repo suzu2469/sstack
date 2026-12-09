@@ -1,26 +1,26 @@
 {
-  "name": "dmmf-skills",
+  "name": "sstack",
   "owner": {
     "name": "suzu2469"
   },
   "metadata": {
-    "description": "『Domain Modeling Made Functional』の流儀をコーディングエージェントに守らせるためのプラグイン集"
+    "description": "sstack: 『Domain Modeling Made Functional』のエッセンスを取り込んだ独自のスキル集。形式仕様（Quint）で合意してから実装を最後まで書く流れと、ドメインのコードのルール"
   },
   "plugins": [
     {
-      "name": "dmmf-csharp",
-      "source": "./plugins/dmmf-csharp",
-      "description": "C# 15（union 型）版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "name": "sstack-csharp",
+      "source": "./plugins/sstack-csharp",
+      "description": "C# 15（union 型）版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     },
     {
-      "name": "dmmf-fsharp",
-      "source": "./plugins/dmmf-fsharp",
-      "description": "F# 版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "name": "sstack-fsharp",
+      "source": "./plugins/sstack-fsharp",
+      "description": "F# 版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     },
     {
-      "name": "dmmf-typescript",
-      "source": "./plugins/dmmf-typescript",
-      "description": "TypeScript 版: ルール、型先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
+      "name": "sstack-typescript",
+      "source": "./plugins/sstack-typescript",
+      "description": "TypeScript 版: ルール、形式仕様（Quint）先行の設計手順、レビュー用エージェント、編集時の簡易チェック"
     }
   ]
 }

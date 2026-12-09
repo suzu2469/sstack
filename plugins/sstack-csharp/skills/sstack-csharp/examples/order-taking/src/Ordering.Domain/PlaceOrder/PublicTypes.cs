@@ -1,0 +1,68 @@
+// 流れは docs/workflows/place-order.md（ワークフローの文書）、守る性質は docs/workflows/place-order.qnt（形式仕様）。型より先にそちらを読む。
+using Ordering.Domain.Common;
+using SharedKernel;
+
+namespace Ordering.Domain.PlaceOrder;
+
+// =====================================================================
+// 「注文を受け付ける」ワークフローの公開型
+// =====================================================================
+
+// ---- 入力: 未検証の注文 ----
+// 外部から来たままの値なので、ここだけはプリミティブ（string? など）を許す。
+
+public sealed record UnvalidatedCustomerInfo(string? FirstName, string? LastName, string? EmailAddress);
+
+public sealed record UnvalidatedAddress(string? AddressLine1, string? AddressLine2, string? City, string? ZipCode);
+
+public sealed record UnvalidatedOrderLine(string? OrderLineId, string? ProductCode, decimal Quantity);
+
+public sealed record UnvalidatedOrder(
+    string? OrderId,
+    UnvalidatedCustomerInfo CustomerInfo,
+    UnvalidatedAddress ShippingAddress,
+    UnvalidatedAddress BillingAddress,
+    IReadOnlyList<UnvalidatedOrderLine> Lines);
+
+// ---- 出力: ドメインイベント ----
+
+public sealed record OrderPlaced(PricedOrder Order);
+
+public sealed record BillableOrderPlaced(OrderId OrderId, Address BillingAddress, BillingAmount AmountToBill);
+
+// 確認メールは、OrderPlaced を受けて動く別のワークフロー（AcknowledgeOrder）が送る。
+// 外の世界への副作用で区切ってワークフローを分ける（本の「長く続くワークフロー」の考え方）。
+public union PlaceOrderEvent(OrderPlaced, BillableOrderPlaced);
+
+// ---- エラー ----
+
+public sealed record PricingError(string Message);
+
+public union PlaceOrderError(ValidationError, PricingError);
+
+// ---- ワークフロー本体の型 ----
+// 読み込み → 判断 → 保存までをワークフローが行う（ルール7）。I/O はすべて下の依存の delegate を通す。
+// ドメインのエラーは Result で返す。Task が例外で終わるのはインフラの障害（保存の失敗など）だけ（ルール6）。
+
+public delegate Task<Result<IReadOnlyList<PlaceOrderEvent>, PlaceOrderError>> PlaceOrderWorkflow(
+    UnvalidatedOrder order);
+
+// ---- 依存（I/O）: 関数の型として定義し、合成ルートから渡す（ルール7） ----
+
+public delegate bool CheckProductCodeExists(ProductCode productCode);
+
+public sealed record CheckedAddress(string? AddressLine1, string? AddressLine2, string? City, string? ZipCode);
+
+public sealed record AddressInvalidFormat;
+public sealed record AddressNotFound;
+public union AddressValidationError(AddressInvalidFormat, AddressNotFound);
+
+public delegate Task<Result<CheckedAddress, AddressValidationError>> CheckAddressExists(UnvalidatedAddress address);
+
+public delegate Price GetProductPrice(ProductCode productCode);
+
+/// <summary>
+/// 受け付けた注文（在庫の引き当て待ち）と、他のコンテキストに知らせるイベントを、まとめて保存する。
+/// 全部保存されるか、何も保存されないかのどちらか（Infrastructure がトランザクションとアウトボックスで実装する。ルール15）。
+/// </summary>
+public delegate Task SavePlacedOrder(PendingStockOrder order, IReadOnlyList<PlaceOrderEvent> events);

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="NonEmptyListTests.fs" />
+    <Compile Include="PlaceOrderTests.fs" />
+    <Compile Include="CatalogTests.fs" />
+    <Compile Include="StockReservationTests.fs" />
+    <Compile Include="AcknowledgeOrderTests.fs" />
+    <Compile Include="CrossContextFlowTests.fs" />
+    <Compile Include="ArchitectureTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <PackageReference Include="NetArchTest.Rules" Version="1.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SharedKernel\SharedKernel.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Contracts\Ordering.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Domain\Ordering.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\Ordering.Infrastructure\Ordering.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Contracts\Catalog.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Domain\Catalog.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\Catalog.Infrastructure\Catalog.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Contracts\Inventory.Contracts.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Domain\Inventory.Domain.fsproj" />
+    <ProjectReference Include="..\..\src\Inventory.Infrastructure\Inventory.Infrastructure.fsproj" />
+    <ProjectReference Include="..\..\src\Messaging\Messaging.fsproj" />
+  </ItemGroup>
+
+</Project>
