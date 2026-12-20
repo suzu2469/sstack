@@ -20,6 +20,14 @@ sstack は、Scott Wlaschin『Domain Modeling Made Functional』のエッセン�
 
 形式仕様の検査には Node.js が要ります（`npx @informalsystems/quint@0.35.0`。インストールは不要）。書き方は各プラグインの `references/formal-spec.md` にあります。
 
+## 作業全体の決まり（全言語共通）
+
+スキルを使って作業するエージェントは、次の3つも守ります。詳しくは各プラグインのルールのスキルの「作業全体の決まり」にあります。
+
+- 作業の進め方は pstack に従う。sstack の手順やルールと食い違うときは、sstack を優先する。
+- 文書を書く前に、コード・テスト・lint に置き換えられないか考える。ワークフローの文書は合意に使うので残す。
+- 変更の Why は、プロジェクトの `docs/adr/` に ADR として残す。
+
 ## 旧名（dmmf-skills）からの移行
 
 リポジトリとスキルの名前を、dmmf-skills から sstack に変えました。本の流儀をそのまま守らせるものではなく、本のエッセンスを取り込んだ独自のスキル集になったためです。
