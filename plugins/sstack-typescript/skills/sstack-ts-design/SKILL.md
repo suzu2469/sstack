@@ -22,7 +22,7 @@ metadata:
 
 ## 手順
 
-1. **ルールとお手本を読む。** `sstack-typescript` スキルを読み込み、`references/workflow-document.md`（文書の書き方）と `references/formal-spec.md`（形式仕様の書き方）、お手本の文書と仕様（`examples/order-taking/docs/workflows/README.md`・`place-order.md`・`place-order.qnt`・`event-flow.qnt`）、お手本のコード（`src/ordering/domain/place-order/public-types.ts`・`internal-types.ts`・`implementation.ts`、`src/ordering/domain/common/simple-types.ts`、`src/lib/result.ts`）を読む。`references/project-structure.md` でフォルダー構成も確認する。既存のコードベースに `docs/workflows/` やドメイン層があれば、その命名・フォルダー・共有の型（`ValidationError`、`Result` など）も確認する。`npx @informalsystems/quint@0.35.0 --version` で Quint が動くかも確かめる。
+1. **ルールとお手本を読む。** `sstack-typescript` スキルを読み込み、`references/workflow-document.md`（文書の書き方）と `references/formal-spec.md`（形式仕様の書き方）、お手本の文書と仕様（`examples/order-taking/docs/workflows/README.md`・`place-order.md`・`place-order.qnt`・`event-flow.qnt`）、お手本のコード（`src/ordering/domain/place-order/public-types.ts`・`internal-types.ts`・`implementation.ts`、`src/ordering/domain/common/simple-types.ts`、`src/lib/result.ts`）を読む。`references/project-structure.md` でフォルダー構成も確認する。既存のコードベースに `docs/workflows/` やドメイン層があれば、その命名・フォルダー・共有の型（`ValidationError`、`Result` など）も確認する。`docs/adr/` があれば、関係する ADR も読む。`npx @informalsystems/quint@0.35.0 --version` で Quint が動くかも確かめる。
 
 2. **ワークフローにすべきかを判断する。** `sstack-typescript` スキルのルール11と `references/workflow-or-not.md` に従う。コマンドなら原則ワークフローとして続ける（ルールが少なければ小さなワークフローでよい）。クエリでも、入力の検証・業務上の計算や判定・複数の失敗があればワークフローとして続ける（出力はイベントではなく読み取りの結果）。「見てよいものを絞り込んで返すだけ」のクエリなら、ワークフローにせず、ポリシーを通す薄いクエリとして作ることを提案して止まる（この提案への返事が、合意の1回になる）。別のコンテキストの情報が必要なら、`sstack-typescript` スキルの `references/cross-context.md` に従って、必要なものを依存として宣言する。
 
@@ -54,6 +54,7 @@ metadata:
    GitHub でレビューしてもらう場合は、文書と仕様をフィーチャーブランチにコミットしてプッシュし、ブランチ名と決めてほしい点を報告する。コミットはリポジトリの書式（言語・prefix）に合わせ、ユーザーが作業ディレクトリに置いた無関係のファイルは含めない（パスを指定して add する）。PR はユーザーが頼んだときだけ作る。
 
 7. **合意の後は、開発者に確認せずに最後まで書く。** `sstack-typescript` スキルのルールに従い、仕様と文書の1行が型や関数の1つに対応するように書く（対応は `references/formal-spec.md` の「仕様から型への対応」）。
+   - ADR: 合意で決めたこと（決めてほしいことへの答え、仮定のまま進めたこと、選ばなかった案）の理由を、`docs/adr/NNNN-<短い名前>.md` に書く。途中で合意から変えたことも、理由を ADR に書く。書き方は `sstack-typescript` スキルの「作業全体の決まり」。
    - 型: そのコンテキストの domain（`src/<ctx>/domain/<workflow>/`）に `public-types.ts`（入力・イベント・エラー・ワークフロー本体と依存の関数の型、`<Workflow>Dependencies`）、`internal-types.ts`（途中の状態とステップの関数の型）、`implementation.ts`、`index.ts` を作る。コンテキストがまだなければ `src/<ctx>/contracts`・`domain`・`infrastructure` を作る。新しい制約付きの単純型は、まずワークフローのフォルダーの `simple-types.ts` に置く。
    - 型のファイルの先頭に、文書と仕様へのパスをコメントで書く（`// 流れは docs/workflows/<ワークフロー名>.md、守る性質は docs/workflows/<ワークフロー名>.qnt（形式仕様）`）。
    - 実装: 仕様と文書のステップと同じ名前・同じ順番の関数にし、ワークフロー本体は読み込み → 判断 → 保存の順に書く（ルール7）。
@@ -63,6 +64,7 @@ metadata:
 
 8. **確かめて報告する。** 型チェック・lint・依存の向きの検査・テスト（お手本では `npm run check`）と、仕様の `quint test`・`quint run` を実行し、`references/checklist.md` で自己点検して、違反を直す。大きな変更では `sstack-ts-reviewer` エージェントにレビューさせ、指摘も開発者に聞かずに扱う（合意した仕様の範囲で直せるものは直す。仕様を変える必要があるものは直さず、報告の「提案」に書く）。報告には次を書く。
    - 合意から変えた点と、その理由（なければ「なし」）
+   - 足した ADR のパス（なければ「なし」）
    - 仕様・文書のステップと、実装の関数・型の対応（ファイルのパス付き）
    - 仕様のシナリオと、単体テストの対応
    - 検査とテストの結果（実行できなかったものは、そう書く）
